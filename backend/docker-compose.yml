@@ -1,0 +1,39 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: resoroute_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: resoroute_user
+      POSTGRES_PASSWORD: resoroute_pass
+      POSTGRES_DB: resoroute_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resoroute_user -d resoroute_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: .
+    container_name: resoroute_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://resoroute_user:resoroute_pass@postgres:5432/resoroute_db
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app        # hot-reload during dev
+
+volumes:
+  postgres_data:

@@ -1,0 +1,38 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from uuid import UUID
+
+from app.core.database import get_db
+from app.models.volunteer import Volunteer
+from app.schemas.volunteer import VolunteerOut, FCMTokenUpdate
+
+router = APIRouter(prefix="/volunteers", tags=["volunteers"])
+
+
+@router.get("", response_model=list[VolunteerOut])
+async def get_all_volunteers(db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Volunteer))
+    return result.scalars().all()
+
+
+@router.get("/{volunteer_id}", response_model=VolunteerOut)
+async def get_volunteer(volunteer_id: UUID, db: AsyncSession = Depends(get_db)):
+    volunteer = await db.get(Volunteer, volunteer_id)
+    if not volunteer:
+        raise HTTPException(status_code=404, detail="Volunteer not found")
+    return volunteer
+
+
+@router.patch("/{volunteer_id}/fcm-token")
+async def update_fcm_token(
+    volunteer_id: UUID,
+    body: FCMTokenUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    volunteer = await db.get(Volunteer, volunteer_id)
+    if not volunteer:
+        raise HTTPException(status_code=404, detail="Volunteer not found")
+    volunteer.fcm_token = body.fcm_token
+    await db.commit()
+    return {"message": "FCM token updated"}

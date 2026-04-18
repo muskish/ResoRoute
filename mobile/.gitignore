@@ -1,0 +1,36 @@
+# Flutter/Dart generated files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+.metadata
+
+# Build output
+build/
+
+# Android
+.gradle/
+android/local.properties
+android/key.properties
+android/.gradle/
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/flutter_export_environment.sh
+ios/Flutter/Generated.xcconfig
+
+# IntelliJ / Android Studio
+*.iml
+.idea/
+resoroute_mobile.iml
+
+# macOS
+.DS_Store
+
+# Firebase secrets (never commit these)
+google-services.json
+GoogleService-Info.plist
+lib/firebase_options.dart
