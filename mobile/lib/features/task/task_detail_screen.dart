@@ -1,28 +1,75 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/cache_service.dart';
+import '../../core/services/api_service.dart';
+import '../../shared/widgets/priority_badge.dart';
+import '../../shared/widgets/swipe_to_confirm.dart';
+import '../map/map_screen.dart';
 
 class TaskDetailScreen extends StatefulWidget {
   final Map<String, dynamic> taskData;
   final CacheService cache;
+  final ApiService api;
+  final double currentLat;
+  final double currentLng;
 
-  const TaskDetailScreen({super.key, required this.taskData, required this.cache});
+  const TaskDetailScreen({
+    super.key,
+    required this.taskData,
+    required this.cache,
+    required this.api,
+    required this.currentLat,
+    required this.currentLng,
+  });
 
   @override
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
 }
 
 class _TaskDetailScreenState extends State<TaskDetailScreen> {
-  bool _accepted = false;
+  bool _accepting = false;
+  bool _accepted  = false;
 
-  void _acceptTask() {
-    setState(() => _accepted = true);
-    // TODO: call PATCH /api/v1/tasks/{task_id}/status with in_progress
-    // TODO: open map_screen.dart with route to task lat/lng
+  Future<void> _acceptTask() async {
+    final taskId = widget.taskData['task_id'] as String?;
+    setState(() => _accepting = true);
+    try {
+      if (taskId != null) {
+        await widget.api.updateTaskStatus(taskId, 'in_progress');
+      }
+      setState(() { _accepted = true; _accepting = false; });
+
+      // Navigate to map with full route
+      if (mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MapScreen(
+              taskData: widget.taskData,
+              currentLat: widget.currentLat,
+              currentLng: widget.currentLng,
+              api: widget.api,
+            ),
+          ),
+        ).then((result) {
+          if (result == 'completed') _completeTask();
+        });
+      }
+    } catch (e) {
+      setState(() => _accepting = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed: $e'), backgroundColor: AppColors.critical),
+        );
+      }
+    }
   }
 
-  void _completeTask() async {
-    // TODO: call PATCH /api/v1/tasks/{task_id}/status with completed
+  Future<void> _completeTask() async {
+    final taskId = widget.taskData['task_id'] as String?;
+    try {
+      if (taskId != null) await widget.api.updateTaskStatus(taskId, 'completed');
+    } catch (_) {}
     await widget.cache.clearActiveTask();
     if (mounted) Navigator.pop(context);
   }
@@ -30,92 +77,176 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final task     = widget.taskData;
-    final isCrit   = task['priority'] == 'critical';
-    final accentColor = isCrit ? AppColors.critical : AppColors.primary;
+    final priority = task['priority'] as String? ?? 'medium';
+    final isCrit   = priority == 'critical';
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
+        child: Column(
+          children: [
+            // Header bar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: accentColor.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: accentColor.withOpacity(0.5)),
+                  GestureDetector(
+                    onTap: () => Navigator.pop(context),
+                    child: Container(
+                      width: 36, height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+                      ),
+                      child: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 16),
                     ),
-                    child: Text((task['priority'] ?? '').toString().toUpperCase(),
-                      style: TextStyle(color: accentColor, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
                   ),
+                  const Spacer(),
+                  PriorityBadge(priority: priority),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(task['task_title'] ?? 'Task',
-                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 24),
+            ),
+            const SizedBox(height: 20),
 
-              // AI Reasoning
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.primary.withOpacity(0.15)),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Title
+                    Text(
+                      task['task_title'] as String? ?? 'Task',
+                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, height: 1.2),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // AI Reasoning box
+                    _GlassCard(
+                      label: 'AI DISPATCH REASON',
+                      labelColor: AppColors.primary.withValues(alpha: 0.6),
+                      child: Text(
+                        task['ai_reasoning'] as String? ?? 'No reasoning available.',
+                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.6),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Location
+                    if (task['lat'] != null && task['lng'] != null)
+                      _GlassCard(
+                        label: 'LOCATION',
+                        labelColor: AppColors.secondary.withValues(alpha: 0.6),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.location_on, color: AppColors.secondary, size: 16),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${(task['lat'] as num).toStringAsFixed(5)}, ${(task['lng'] as num).toStringAsFixed(5)}',
+                              style: const TextStyle(color: Colors.white, fontSize: 13, fontFamily: 'monospace'),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    if (task['lat'] != null) const SizedBox(height: 14),
+
+                    // Emergency contact
+                    if (task['emergency_contact'] != null && (task['emergency_contact'] as String).isNotEmpty)
+                      _GlassCard(
+                        label: 'EMERGENCY CONTACT',
+                        labelColor: AppColors.warning.withValues(alpha: 0.7),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.phone, color: AppColors.warning, size: 16),
+                            const SizedBox(width: 8),
+                            Text(task['emergency_contact'] as String,
+                              style: const TextStyle(color: Colors.white, fontSize: 14)),
+                          ],
+                        ),
+                      ),
+
+                    if (isCrit) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.critical.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.critical.withValues(alpha: 0.4)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded, color: AppColors.critical, size: 18),
+                            SizedBox(width: 8),
+                            Expanded(child: Text('Critical priority — immediate response required',
+                              style: TextStyle(color: AppColors.critical, fontSize: 12))),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 32),
+                  ],
                 ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('AI DISPATCH REASON', style: TextStyle(color: AppColors.primary.withOpacity(0.6), fontSize: 10, letterSpacing: 2)),
-                  const SizedBox(height: 6),
-                  Text(task['ai_reasoning'] ?? '—',
-                    style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.5)),
-                ]),
               ),
-              const SizedBox(height: 16),
+            ),
 
-              // Emergency Contact
-              if (task['emergency_contact'] != null)
-                _InfoRow('Emergency Contact', task['emergency_contact']),
-
-              const Spacer(),
-
-              // CTA — swipe-to-confirm style (simplified as large tap button)
-              if (!_accepted)
-                ElevatedButton(
-                  onPressed: _acceptTask,
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-                  child: const Text('ACCEPT & NAVIGATE', style: TextStyle(color: AppColors.background, fontWeight: FontWeight.bold, letterSpacing: 2)),
-                )
-              else
-                ElevatedButton(
-                  onPressed: _completeTask,
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.secondary),
-                  child: const Text('MARK COMPLETE', style: TextStyle(color: AppColors.background, fontWeight: FontWeight.bold, letterSpacing: 2)),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
+            // Bottom CTA
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).padding.bottom + 20),
+              child: _accepted
+                  ? SwipeToConfirm(
+                      label: 'SWIPE TO MARK COMPLETE',
+                      color: AppColors.secondary,
+                      onConfirmed: _completeTask,
+                    )
+                  : ElevatedButton(
+                      onPressed: _accepting ? null : _acceptTask,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isCrit ? AppColors.critical : AppColors.primary,
+                        minimumSize: const Size(double.infinity, 56),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: _accepting
+                          ? const SizedBox(width: 22, height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.background))
+                          : const Text('ACCEPT & NAVIGATE',
+                              style: TextStyle(color: AppColors.background, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 14)),
+                    ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  final String label, value;
-  const _InfoRow(this.label, this.value);
+class _GlassCard extends StatelessWidget {
+  final String label;
+  final Color labelColor;
+  final Widget child;
+
+  const _GlassCard({required this.label, required this.labelColor, required this.child});
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(children: [
-        Text('$label: ', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
-      ]),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(color: labelColor, fontSize: 9, letterSpacing: 2, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          child,
+        ],
+      ),
     );
   }
 }

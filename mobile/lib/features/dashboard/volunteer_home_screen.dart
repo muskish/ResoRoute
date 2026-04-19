@@ -6,7 +6,12 @@ import '../../core/constants.dart';
 import '../../core/services/websocket_service.dart';
 import '../../core/services/location_service.dart';
 import '../../core/services/cache_service.dart';
+import '../../core/services/api_service.dart';
+import '../../core/services/connectivity_service.dart';
+import '../../shared/widgets/pulse_indicator.dart';
+import '../../shared/widgets/priority_badge.dart';
 import '../task/task_detail_screen.dart';
+import '../profile/profile_screen.dart';
 
 class VolunteerHomeScreen extends StatefulWidget {
   final String token;
@@ -25,28 +30,48 @@ class VolunteerHomeScreen extends StatefulWidget {
 }
 
 class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
-  final _wsService  = WebSocketService();
-  final _locService = LocationService();
-  final _battery    = Battery();
+  late final ApiService _api = ApiService(widget.cache);
+  final _wsService       = WebSocketService();
+  final _locService      = LocationService();
+  final _connService     = ConnectivityService();
+  final _battery         = Battery();
   Timer? _pingTimer;
 
   double _lat = 0, _lng = 0;
   int _batteryLevel = 100;
-  String _status = 'available';
+  String _status    = 'available';
+  bool _isOnline    = true;
   Map<String, dynamic>? _activeTask;
+  Map<String, dynamic>? _volunteerProfile;
 
   @override
   void initState() {
     super.initState();
     _activeTask = widget.cache.getActiveTask();
+    _loadProfile();
     _startLocationTracking();
     _connectWebSocket();
     _startPingLoop();
+    _connService.checkOnline().then((v) => setState(() => _isOnline = v));
+    _connService.listen(
+      ws: _wsService,
+      cache: widget.cache,
+      volunteerId: widget.volunteerId,
+      onStatusChange: (online) => setState(() => _isOnline = online),
+    );
+  }
+
+  Future<void> _loadProfile() async {
+    if (widget.volunteerId.isEmpty) return;
+    try {
+      final profile = await _api.getVolunteer(widget.volunteerId);
+      setState(() => _volunteerProfile = profile);
+    } catch (_) {}
   }
 
   void _startLocationTracking() {
     _locService.startTracking().listen((pos) {
-      setState(() { _lat = pos.latitude; _lng = pos.longitude; });
+      if (mounted) setState(() { _lat = pos.latitude; _lng = pos.longitude; });
     });
   }
 
@@ -54,19 +79,30 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
     _wsService.connect(
       volunteerId: widget.volunteerId,
       token: widget.token,
-      onDispatch: (payload) {
-        // Save to offline cache immediately
-        widget.cache.saveActiveTask(payload);
-        setState(() => _activeTask = payload);
+      onDispatch: (payload) async {
+        await widget.cache.saveActiveTask(payload);
+        if (mounted) setState(() { _activeTask = payload; _status = 'en_route'; });
 
-        // Navigate to task detail
+        // Auto-navigate to task detail
         if (mounted) {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => TaskDetailScreen(taskData: payload, cache: widget.cache),
+              builder: (_) => TaskDetailScreen(
+                taskData: payload,
+                cache: widget.cache,
+                api: _api,
+                currentLat: _lat,
+                currentLng: _lng,
+              ),
             ),
-          );
+          ).then((_) {
+            // Refresh state when returning from task
+            setState(() {
+              _activeTask = widget.cache.getActiveTask();
+              _status = _activeTask == null ? 'available' : 'en_route';
+            });
+          });
         }
       },
     );
@@ -74,14 +110,25 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
 
   void _startPingLoop() {
     _pingTimer = Timer.periodic(AppConstants.pingInterval, (_) async {
-      _batteryLevel = await _battery.batteryLevel;
-      _wsService.sendLocationUpdate(
-        volunteerId: widget.volunteerId,
-        lat: _lat,
-        lng: _lng,
-        battery: _batteryLevel,
-        status: _status,
-      );
+      final level = await _battery.batteryLevel;
+      if (mounted) setState(() => _batteryLevel = level);
+
+      if (_isOnline) {
+        _wsService.sendLocationUpdate(
+          volunteerId: widget.volunteerId,
+          lat: _lat, lng: _lng,
+          battery: _batteryLevel,
+          status: _status,
+        );
+      } else {
+        // Offline — queue the ping to flush when connectivity returns
+        await widget.cache.queuePing({
+          'lat': _lat, 'lng': _lng,
+          'battery': _batteryLevel,
+          'status': _status,
+        });
+        debugPrint('[Ping] Offline — queued (total: ${widget.cache.getPendingPings().length})');
+      }
     });
   }
 
@@ -90,76 +137,226 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
     _pingTimer?.cancel();
     _wsService.dispose();
     _locService.dispose();
+    _connService.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: RichText(
-          text: TextSpan(
-            children: [
-              TextSpan(text: 'RESO', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, letterSpacing: 3)),
-              TextSpan(text: 'ROUTE', style: TextStyle(color: AppColors.secondary, fontWeight: FontWeight.bold, letterSpacing: 3)),
-            ],
-          ),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                Icon(Icons.battery_full, color: _batteryLevel < 20 ? AppColors.critical : AppColors.primary, size: 16),
-                const SizedBox(width: 4),
-                Text('$_batteryLevel%', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-              ],
-            ),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
+      backgroundColor: AppColors.background,
+      appBar: _buildAppBar(),
+      body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Status pill
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.primary.withOpacity(0.4)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 8, height: 8, decoration: BoxDecoration(color: AppColors.primary, shape: BoxShape.circle)),
-                  const SizedBox(width: 8),
-                  Text(_status.toUpperCase(), style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 1.5)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            if (_activeTask != null) ...[
-              Text('ACTIVE TASK', style: TextStyle(color: AppColors.textSecondary, fontSize: 11, letterSpacing: 2)),
-              const SizedBox(height: 8),
-              _ActiveTaskCard(task: _activeTask!),
-            ] else ...[
-              Center(
-                child: Column(
+            // Offline banner
+            if (!_isOnline)
+              Container(
+                width: double.infinity,
+                color: AppColors.critical.withValues(alpha: 0.9),
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+                child: const Row(
                   children: [
-                    const SizedBox(height: 60),
-                    Icon(Icons.radar, color: AppColors.primary.withOpacity(0.4), size: 64),
-                    const SizedBox(height: 16),
-                    Text('Awaiting dispatch…', style: TextStyle(color: AppColors.textSecondary, fontSize: 16)),
-                    const SizedBox(height: 8),
-                    Text('GPS active · Monitoring for tasks', style: TextStyle(color: AppColors.textSecondary.withOpacity(0.6), fontSize: 12)),
+                    Icon(Icons.wifi_off, color: Colors.white, size: 14),
+                    SizedBox(width: 8),
+                    Text('Offline — pings queued', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
+            _statusBar,
+            Expanded(
+              child: _activeTask != null
+                  ? _activeTaskSection(
+                      task: _activeTask!,
+                      onOpenTask: _openActiveTask,
+                    )
+                  : _idleSection,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  AppBar _buildAppBar() {
+    return AppBar(
+      backgroundColor: AppColors.surface,
+      elevation: 0,
+      title: RichText(
+        text: const TextSpan(children: [
+          TextSpan(text: 'RESO', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, letterSpacing: 3, fontSize: 16)),
+          TextSpan(text: 'ROUTE', style: TextStyle(color: AppColors.secondary, fontWeight: FontWeight.bold, letterSpacing: 3, fontSize: 16)),
+        ]),
+      ),
+      actions: [
+        // Battery
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _batteryLevel < 20 ? Icons.battery_alert : Icons.battery_full,
+                color: _batteryLevel < 20 ? AppColors.critical : AppColors.primary,
+                size: 16,
+              ),
+              const SizedBox(width: 3),
+              Text('$_batteryLevel%', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+              const SizedBox(width: 8),
             ],
+          ),
+        ),
+        // Profile
+        IconButton(
+          icon: const Icon(Icons.person_outline, color: AppColors.textSecondary),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => ProfileScreen(
+              volunteerData: _volunteerProfile ?? {'name': 'Volunteer', 'email': '', 'phone': '', 'skills': [], 'status': _status},
+              cache: widget.cache,
+              api: _api,
+            ),
+          )),
+        ),
+      ],
+    );
+  }
+
+  Widget get _statusBar {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.primary.withValues(alpha: 0.1))),
+      ),
+      child: Row(
+        children: [
+          PulseIndicator(
+            color: _status == 'available' ? AppColors.primary
+                : _status == 'en_route'  ? AppColors.warning
+                : AppColors.secondary,
+          ),
+          const SizedBox(width: 10),
+          Text(
+            _status.replaceAll('_', ' ').toUpperCase(),
+            style: TextStyle(
+              color: _status == 'available' ? AppColors.primary
+                  : _status == 'en_route'  ? AppColors.warning
+                  : AppColors.secondary,
+              fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: 2,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            'GPS ${_lat == 0 ? "acquiring…" : "${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)}"}',
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget get _idleSection {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Opacity(
+            opacity: 0.3,
+            child: Icon(Icons.radar, color: AppColors.primary, size: 72),
+          ),
+          const SizedBox(height: 20),
+          const Text('Awaiting Dispatch', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          const Text('GPS active · Monitoring for incoming tasks',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+          const SizedBox(height: 40),
+          _QuickStatRow(lat: _lat, lng: _lng, battery: _batteryLevel),
+        ],
+      ),
+    );
+  }
+
+  Widget _activeTaskSection({required Map<String, dynamic> task, required VoidCallback onOpenTask}) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('ACTIVE TASK', style: TextStyle(color: AppColors.textSecondary, fontSize: 10, letterSpacing: 2.5)),
+          const SizedBox(height: 12),
+          _ActiveTaskCard(task: task, onTap: onOpenTask),
+          const SizedBox(height: 20),
+          const Text('QUICK STATS', style: TextStyle(color: AppColors.textSecondary, fontSize: 10, letterSpacing: 2.5)),
+          const SizedBox(height: 12),
+          _QuickStatRow(lat: _lat, lng: _lng, battery: _batteryLevel),
+        ],
+      ),
+    );
+  }
+
+  void _openActiveTask() {
+    if (_activeTask == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TaskDetailScreen(
+          taskData: _activeTask!,
+          cache: widget.cache,
+          api: _api,
+          currentLat: _lat,
+          currentLng: _lng,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Sub-widgets ────────────────────────────────────────────
+
+class _ActiveTaskCard extends StatelessWidget {
+  final Map<String, dynamic> task;
+  final VoidCallback onTap;
+  const _ActiveTaskCard({required this.task, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final priority = task['priority'] as String? ?? 'medium';
+    final isCrit   = priority == 'critical';
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: (isCrit ? AppColors.critical : AppColors.primary).withValues(alpha: 0.4),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                PriorityBadge(priority: priority),
+                const Spacer(),
+                const Icon(Icons.arrow_forward_ios, color: AppColors.textSecondary, size: 14),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              task['task_title'] as String? ?? 'Task',
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              task['ai_reasoning'] as String? ?? '',
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.5),
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+            ),
           ],
         ),
       ),
@@ -167,43 +364,50 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
   }
 }
 
-class _ActiveTaskCard extends StatelessWidget {
-  final Map<String, dynamic> task;
-  const _ActiveTaskCard({required this.task});
+class _QuickStatRow extends StatelessWidget {
+  final double lat, lng;
+  final int battery;
+  const _QuickStatRow({required this.lat, required this.lng, required this.battery});
 
   @override
   Widget build(BuildContext context) {
-    final isPriorityCritical = task['priority'] == 'critical';
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isPriorityCritical ? AppColors.critical.withOpacity(0.6) : AppColors.primary.withOpacity(0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: (isPriorityCritical ? AppColors.critical : AppColors.primary).withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  (task['priority'] ?? 'unknown').toString().toUpperCase(),
-                  style: TextStyle(color: isPriorityCritical ? AppColors.critical : AppColors.primary, fontSize: 10, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(task['task_title'] ?? 'Unknown Task', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Text(task['ai_reasoning'] ?? '', style: TextStyle(color: AppColors.textSecondary, fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis),
-        ],
+    return Row(
+      children: [
+        _StatTile(label: 'Latitude',  value: lat == 0 ? '—' : lat.toStringAsFixed(5)),
+        const SizedBox(width: 10),
+        _StatTile(label: 'Longitude', value: lng == 0 ? '—' : lng.toStringAsFixed(5)),
+        const SizedBox(width: 10),
+        _StatTile(label: 'Battery',   value: '$battery%', accent: battery < 20),
+      ],
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  final String label, value;
+  final bool accent;
+  const _StatTile({required this.label, required this.value, this.accent = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(color: AppColors.textSecondary, fontSize: 9, letterSpacing: 1.5)),
+            const SizedBox(height: 4),
+            Text(value, style: TextStyle(
+              color: accent ? AppColors.critical : Colors.white,
+              fontSize: 12, fontWeight: FontWeight.bold,
+            )),
+          ],
+        ),
       ),
     );
   }

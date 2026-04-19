@@ -16,7 +16,6 @@ class AppTheme {
     brightness: Brightness.dark,
     scaffoldBackgroundColor: AppColors.background,
     colorScheme: const ColorScheme.dark(
-      background: AppColors.background,
       surface:    AppColors.surface,
       primary:    AppColors.primary,
       secondary:  AppColors.secondary,
@@ -24,7 +23,7 @@ class AppTheme {
     ),
     fontFamily: 'Inter',
     useMaterial3: true,
-    cardTheme: const CardTheme(
+    cardTheme: const CardThemeData(
       color: AppColors.surface,
       elevation: 0,
       shape: RoundedRectangleBorder(
