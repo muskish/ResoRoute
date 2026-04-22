@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+
 import '../../core/theme/app_theme.dart';
-import '../../core/constants.dart';
 import '../../core/services/api_service.dart';
 import '../../shared/widgets/priority_badge.dart';
 import '../../shared/widgets/swipe_to_confirm.dart';
@@ -28,140 +30,55 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  Set<Marker> _markers = {};
-  Set<Polyline> _polylines = {};
+  final mapController = MapController();
+  List<LatLng> _routePoints = [];
   bool _routeLoading = true;
   bool _completed = false;
-
-  // Dark map JSON style — matches #0B0C10 palette
-  static const String _darkMapStyle = '''[
-    {"elementType":"geometry","stylers":[{"color":"#0B0C10"}]},
-    {"elementType":"labels.text.fill","stylers":[{"color":"#64FFDA"}]},
-    {"elementType":"labels.text.stroke","stylers":[{"color":"#0B0C10"}]},
-    {"featureType":"road","elementType":"geometry","stylers":[{"color":"#1F2833"}]},
-    {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#212a37"}]},
-    {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#2c3e50"}]},
-    {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0B1929"}]},
-    {"featureType":"poi","stylers":[{"visibility":"off"}]},
-    {"featureType":"transit","stylers":[{"visibility":"off"}]}
-  ]''';
 
   @override
   void initState() {
     super.initState();
-    _buildMarkers();
     _fetchRoute();
   }
 
-  void _buildMarkers() {
-    final taskLat = (widget.taskData['lat'] as num?)?.toDouble() ?? 0;
-    final taskLng = (widget.taskData['lng'] as num?)?.toDouble() ?? 0;
-
-    setState(() {
-      _markers = {
-        // Current volunteer position
-        Marker(
-          markerId: const MarkerId('volunteer'),
-          position: LatLng(widget.currentLat, widget.currentLng),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-          infoWindow: const InfoWindow(title: 'You'),
-        ),
-        // Task destination
-        Marker(
-          markerId: const MarkerId('task'),
-          position: LatLng(taskLat, taskLng),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            widget.taskData['priority'] == 'critical'
-                ? BitmapDescriptor.hueRed
-                : BitmapDescriptor.hueYellow,
-          ),
-          infoWindow: InfoWindow(title: widget.taskData['task_title'] ?? 'Task'),
-        ),
-      };
-    });
-  }
-
   Future<void> _fetchRoute() async {
-    // NOTE: Replace with your actual Maps API key in AppConstants
-    const key = AppConstants.mapsApiKey;
     final taskLat = (widget.taskData['lat'] as num?)?.toDouble() ?? 0;
     final taskLng = (widget.taskData['lng'] as num?)?.toDouble() ?? 0;
-
-    if (key.isEmpty) {
-      // Fallback: draw straight line
-      setState(() {
-        _polylines = {
-          Polyline(
-            polylineId: const PolylineId('route'),
-            color: AppColors.primary,
-            width: 3,
-            points: [
-              LatLng(widget.currentLat, widget.currentLng),
-              LatLng(taskLat, taskLng),
-            ],
-          ),
-        };
-        _routeLoading = false;
-      });
-      return;
-    }
 
     try {
+      // OSRM requires Longitude then Latitude: {lng},{lat}
       final url = Uri.parse(
-        'https://maps.googleapis.com/maps/api/directions/json'
-        '?origin=${widget.currentLat},${widget.currentLng}'
-        '&destination=$taskLat,$taskLng'
-        '&mode=driving&key=$key',
+        'http://router.project-osrm.org/route/v1/driving/'
+        '${widget.currentLng},${widget.currentLat};$taskLng,$taskLat?'
+        'overview=full&geometries=geojson'
       );
+      
       final res = await http.get(url);
       final data = jsonDecode(res.body);
 
       if (data['routes'] != null && (data['routes'] as List).isNotEmpty) {
-        final points = _decodePolyline(data['routes'][0]['overview_polyline']['points']);
+        final List coordinates = data['routes'][0]['geometry']['coordinates'];
         setState(() {
-          _polylines = {
-            Polyline(
-              polylineId: const PolylineId('route'),
-              color: AppColors.primary,
-              width: 4,
-              points: points,
-            ),
-          };
+          // GeoJSON returns [Lng, Lat], latlong2 takes LatLng(lat, lng)
+          _routePoints = coordinates.map((coord) => LatLng(coord[1], coord[0])).toList();
+          _routeLoading = false;
         });
+      } else {
+        _fallbackRoute(taskLat, taskLng);
       }
     } catch (_) {
-      // Silent fail — straight line fallback already handled above
-    } finally {
-      setState(() => _routeLoading = false);
+      _fallbackRoute(taskLat, taskLng);
     }
   }
 
-  List<LatLng> _decodePolyline(String encoded) {
-    final result = <LatLng>[];
-    int index = 0;
-    int lat = 0, lng = 0;
-    while (index < encoded.length) {
-      int shift = 0, result0 = 0, b;
-      do {
-        b = encoded.codeUnitAt(index++) - 63;
-        result0 |= (b & 0x1F) << shift;
-        shift += 5;
-      } while (b >= 0x20);
-      late int dLat = (result0 & 1) != 0 ? ~(result0 >> 1) : result0 >> 1;
-      lat += dLat;
-
-      shift = 0; result0 = 0;
-      do {
-        b = encoded.codeUnitAt(index++) - 63;
-        result0 |= (b & 0x1F) << shift;
-        shift += 5;
-      } while (b >= 0x20);
-      late int dLng = (result0 & 1) != 0 ? ~(result0 >> 1) : result0 >> 1;
-      lng += dLng;
-
-      result.add(LatLng(lat / 1e5, lng / 1e5));
-    }
-    return result;
+  void _fallbackRoute(double taskLat, double taskLng) {
+    setState(() {
+      _routePoints = [
+        LatLng(widget.currentLat, widget.currentLng),
+        LatLng(taskLat, taskLng),
+      ];
+      _routeLoading = false;
+    });
   }
 
   Future<void> _markComplete() async {
@@ -179,55 +96,91 @@ class _MapScreenState extends State<MapScreen> {
     final taskLng = (widget.taskData['lng'] as num?)?.toDouble() ?? 0;
     final taskTitle = widget.taskData['task_title'] as String? ?? 'Task';
     final priority  = widget.taskData['priority'] as String? ?? 'medium';
+    
+    final initialCenter = LatLng(widget.currentLat, widget.currentLng);
+    final taskCoords = LatLng(taskLat, taskLng);
+    
+    // Bounds for initial map view
+    final bounds = LatLngBounds.fromPoints([initialCenter, taskCoords]);
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          // Full-screen map
-          GoogleMap(
-            onMapCreated: (ctrl) {
-              // Fit bounds to show both volunteer and task
-              ctrl.animateCamera(CameraUpdate.newLatLngBounds(
-                LatLngBounds(
-                  southwest: LatLng(
-                    [widget.currentLat, taskLat].reduce((a, b) => a < b ? a : b) - 0.005,
-                    [widget.currentLng, taskLng].reduce((a, b) => a < b ? a : b) - 0.005,
-                  ),
-                  northeast: LatLng(
-                    [widget.currentLat, taskLat].reduce((a, b) => a > b ? a : b) + 0.005,
-                    [widget.currentLng, taskLng].reduce((a, b) => a > b ? a : b) + 0.005,
-                  ),
-                ),
-                80,
-              ));
-            },
-            initialCameraPosition: CameraPosition(
-              target: LatLng(widget.currentLat, widget.currentLng),
-              zoom: 14,
+          // OpenStreetMap Full-screen
+          FlutterMap(
+            mapController: mapController,
+            options: MapOptions(
+              initialCenter: initialCenter,
+              initialZoom: 13.0,
+              initialCameraFit: CameraFit.bounds(
+                bounds: bounds,
+                padding: const EdgeInsets.all(80.0), // Give room for UI elements
+              ),
             ),
-            style: _darkMapStyle,
-            markers: _markers,
-            polylines: _polylines,
-            myLocationEnabled: true,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            mapToolbarEnabled: false,
+            children: [
+              TileLayer(
+                urlTemplate: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                userAgentPackageName: 'com.raunak.resoroute', // Respect policies
+                // Applying dark mode color filter to match `#0B0C10` aesthetics
+                tileBuilder: (context, tileWidget, tile) {
+                  return ColorFiltered(
+                    colorFilter: const ColorFilter.matrix([
+                      -1,  0,  0, 0, 255, // Negative color
+                       0, -1,  0, 0, 255, 
+                       0,  0, -1, 0, 255, 
+                       0,  0,  0, 1, 0,
+                    ]),
+                    child: ColorFiltered(
+                      colorFilter: const ColorFilter.mode(AppColors.background, BlendMode.saturation),
+                      child: tileWidget,
+                    ),
+                  );
+                },
+              ),
+              if (_routePoints.isNotEmpty)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: _routePoints,
+                      color: AppColors.primary,
+                      strokeWidth: 4.0,
+                    ),
+                  ],
+                ),
+              MarkerLayer(
+                markers: [
+                  // Volunteer Marker
+                  Marker(
+                    point: initialCenter,
+                    width: 60, height: 60,
+                    child: const Icon(Icons.person_pin_circle, color: AppColors.primary, size: 40),
+                  ),
+                  // Emergency Destination Marker
+                  Marker(
+                    point: taskCoords,
+                    width: 60, height: 60,
+                    child: Icon(
+                      Icons.location_on, 
+                      color: priority == 'critical' ? AppColors.critical : AppColors.warning, 
+                      size: 40
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
 
           // Route loading overlay
           if (_routeLoading)
             const Positioned(
-              top: 60,
-              left: 0, right: 0,
-              child: Center(
-                child: _RoutingChip(),
-              ),
+              top: 60, left: 0, right: 0,
+              child: Center(child: _RoutingChip()),
             ),
 
           // Back button
           Positioned(
-            top: 48,
-            left: 16,
+            top: 48, left: 16,
             child: SafeArea(
               child: GestureDetector(
                 onTap: () => Navigator.pop(context),
@@ -250,6 +203,8 @@ class _MapScreenState extends State<MapScreen> {
             child: _BottomTaskCard(
               title: taskTitle,
               priority: priority,
+              lat: taskLat,
+              lng: taskLng,
               completed: _completed,
               onComplete: () {
                 setState(() => _completed = true);
@@ -292,15 +247,29 @@ class _RoutingChip extends StatelessWidget {
 
 class _BottomTaskCard extends StatelessWidget {
   final String title, priority;
+  final double lat, lng;
   final bool completed;
   final VoidCallback onComplete;
 
   const _BottomTaskCard({
     required this.title,
     required this.priority,
+    required this.lat,
+    required this.lng,
     required this.completed,
     required this.onComplete,
   });
+
+  Future<void> _launchMaps() async {
+    final nativeUri = Uri.parse('google.navigation:q=$lat,$lng');
+    final webUri    = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng');
+    
+    if (await canLaunchUrl(nativeUri)) {
+      await launchUrl(nativeUri);
+    } else {
+      await launchUrl(webUri, mode: LaunchMode.externalApplication);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -315,15 +284,11 @@ class _BottomTaskCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Drag handle
           Center(
-            child: Container(
-              width: 40, height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+             child: Container(
+               width: 40, height: 4,
+               decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+             ),
           ),
           const SizedBox(height: 16),
           Row(
@@ -338,6 +303,31 @@ class _BottomTaskCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
+          // --- NAVIGATION BUTTON ---
+          if (!completed)
+            InkWell(
+              onTap: _launchMaps,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                margin: const EdgeInsets.only(bottom: 15),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  border: Border.all(color: AppColors.primary),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.directions, color: AppColors.primary, size: 20),
+                    SizedBox(width: 8),
+                    Text('START GPS NAVIGATION', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+                  ],
+                ),
+              ),
+            ),
+          // --- END NAVIGATION BUTTON ---
+
           if (!completed)
             SwipeToConfirm(
               label: 'SWIPE TO MARK COMPLETE',
@@ -358,3 +348,4 @@ class _BottomTaskCard extends StatelessWidget {
     );
   }
 }
+

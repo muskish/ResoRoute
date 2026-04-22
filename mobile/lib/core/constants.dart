@@ -6,8 +6,6 @@ class AppConstants {
   static String get webHost     => dotenv.env['WEB_FRONTEND_URL'] ?? 'http://10.0.2.2:3000';
   static String get wsBase      => dotenv.env['BACKEND_WS_URL'] ?? 'ws://10.0.2.2:8000';
 
-  // ── Google Maps ────────────────────────────────────────────
-  static String get mapsApiKey  => dotenv.env['GOOGLE_MAPS_API_KEY'] ?? '';
 
   // ── WebSocket endpoints ────────────────────────────────────
   static String volunteerWs(String volunteerId) =>

@@ -61,6 +61,17 @@ class ApiService {
     );
   }
 
+  Future<void> updateVolunteer(String volunteerId, Map<String, dynamic> data) async {
+    final res = await http.patch(
+      Uri.parse('${AppConstants.backendHost}/api/v1/volunteers/$volunteerId'),
+      headers: _headers,
+      body: jsonEncode(data),
+    );
+    if (res.statusCode != 200) {
+      throw Exception('Failed to update profile');
+    }
+  }
+
   // ── Tasks ──────────────────────────────────────────────────
   Future<void> updateTaskStatus(String taskId, String status) async {
     final res = await http.patch(

@@ -25,12 +25,13 @@ try:
     AI_AVAILABLE = True
 except ImportError:
     AI_AVAILABLE = False
-    print("⚠️  ai-engine not found — dispatch will be skipped. Set AI_ENGINE_PATH in .env.")
+    print("[ai_dispatch] WARNING: ai-engine not found - dispatch will be skipped. Set AI_ENGINE_PATH in .env.")
 
 
-async def dispatch_task(task_id: str, db: AsyncSession):
+async def dispatch_task(task_id: str):
     """
     Called as a background task after a new Task is created.
+    Opens its own DB session (the request session closes when the response is sent).
     1. Fetches available volunteers from PostgreSQL
     2. Calls AI orchestrator
     3. Updates Task + creates DispatchLog
@@ -39,6 +40,12 @@ async def dispatch_task(task_id: str, db: AsyncSession):
     if not AI_AVAILABLE:
         return
 
+    from app.core.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as db:
+        await _run_dispatch(task_id, db)
+
+
+async def _run_dispatch(task_id: str, db: AsyncSession):
     # 1. Fetch the task
     task = await db.get(Task, UUID(task_id))
     if not task:
@@ -87,7 +94,10 @@ async def dispatch_task(task_id: str, db: AsyncSession):
     # 4. Update Task in PostgreSQL
     task.status = TaskStatus.dispatched
     task.assigned_volunteer_id = UUID(assigned_id)
-    task.priority = triage.get("priority")
+    # Cast string to enum to avoid type mismatch
+    priority_str = triage.get("priority", "medium")
+    from app.models.task import TaskPriority
+    task.priority = TaskPriority(priority_str) if priority_str in TaskPriority._value2member_map_ else None
     task.req_skills = triage.get("required_skills", [])
 
     # 5. Write DispatchLog

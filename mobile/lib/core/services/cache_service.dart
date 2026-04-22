@@ -41,4 +41,8 @@ class CacheService {
   Future<void> saveToken(String token) => _box.put('jwt_token', token);
   String? getToken() => _box.get('jwt_token') as String?;
   Future<void> clearToken() => _box.delete('jwt_token');
+
+  // Volunteer ID
+  Future<void> saveVolunteerId(String id) => _box.put('vol_id', id);
+  String? getVolunteerId() => _box.get('vol_id') as String?;
 }

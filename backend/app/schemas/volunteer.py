@@ -24,6 +24,12 @@ class FCMTokenUpdate(BaseModel):
     fcm_token: str
 
 
+class VolunteerUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    skills: Optional[list[str]] = None
+
+
 class LocationUpdate(BaseModel):
     volunteer_id: str
     current_lat: float

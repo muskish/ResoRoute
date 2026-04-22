@@ -44,6 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final volunteerId = body['volunteer_id'] as String;
 
       await widget.cache.saveToken(token);
+      await widget.cache.saveVolunteerId(volunteerId);
 
       // ── FCM token registration ─────────────────────────────
       try {

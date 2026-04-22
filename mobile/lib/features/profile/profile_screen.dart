@@ -3,6 +3,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/services/cache_service.dart';
 import '../../core/services/api_service.dart';
 import '../auth/login_screen.dart';
+import 'edit_profile_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final Map<String, dynamic> volunteerData;
@@ -33,6 +34,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  void _navToEdit() async {
+    final updated = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditProfileScreen(
+          volunteerData: widget.volunteerData,
+          api: widget.api,
+          cache: widget.cache,
+        ),
+      ),
+    );
+    if (updated == true) {
+      setState(() {}); // refresh the UI with new mutated map data
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final vol    = widget.volunteerData;
@@ -52,6 +69,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit, color: AppColors.primary, size: 20),
+            onPressed: _navToEdit,
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),

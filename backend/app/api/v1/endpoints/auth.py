@@ -27,7 +27,8 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     db.add(volunteer)
     await db.commit()
     await db.refresh(volunteer)
-    return {"volunteer_id": str(volunteer.id), "message": "Account created."}
+    token = create_access_token(subject=str(volunteer.id))
+    return TokenResponse(access_token=token, role="volunteer", volunteer_id=str(volunteer.id))
 
 
 @router.post("/login", response_model=TokenResponse)

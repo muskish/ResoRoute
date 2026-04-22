@@ -48,6 +48,12 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
   void initState() {
     super.initState();
     _activeTask = widget.cache.getActiveTask();
+    
+    // HARDCODED FALLBACK FOR CHROME WEB TESTING
+    // (Overrides the 0,0 until native GPS kicks in)
+    _lat = 19.0760;
+    _lng = 72.8777;
+
     _loadProfile();
     _startLocationTracking();
     _connectWebSocket();
@@ -146,33 +152,36 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: _buildAppBar(),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Offline banner
-            if (!_isOnline)
-              Container(
-                width: double.infinity,
-                color: AppColors.critical.withValues(alpha: 0.9),
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-                child: const Row(
-                  children: [
-                    Icon(Icons.wifi_off, color: Colors.white, size: 14),
-                    SizedBox(width: 8),
-                    Text('Offline — pings queued', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
-                  ],
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 700),
+          child: Column(
+            children: [
+              // Offline banner
+              if (!_isOnline)
+                Container(
+                  width: double.infinity,
+                  color: AppColors.critical.withValues(alpha: 0.9),
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.wifi_off, color: Colors.white, size: 14),
+                      SizedBox(width: 8),
+                      Text('Offline — pings queued', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
                 ),
+              _statusBar,
+              Expanded(
+                child: _activeTask != null
+                    ? _activeTaskSection(
+                        task: _activeTask!,
+                        onOpenTask: _openActiveTask,
+                      )
+                    : _idleSection,
               ),
-            _statusBar,
-            Expanded(
-              child: _activeTask != null
-                  ? _activeTaskSection(
-                      task: _activeTask!,
-                      onOpenTask: _openActiveTask,
-                    )
-                  : _idleSection,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -261,17 +270,32 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Opacity(
-            opacity: 0.3,
-            child: Icon(Icons.radar, color: AppColors.primary, size: 72),
+          Container(
+            padding: const EdgeInsets.all(40),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  blurRadius: 50,
+                  spreadRadius: 20,
+                )
+              ],
+            ),
+            child: const Icon(Icons.radar, color: AppColors.primary, size: 80),
           ),
-          const SizedBox(height: 20),
-          const Text('Awaiting Dispatch', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const Text('GPS active · Monitoring for incoming tasks',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-          const SizedBox(height: 40),
-          _QuickStatRow(lat: _lat, lng: _lng, battery: _batteryLevel),
+          const SizedBox(height: 30),
+          const Text('Awaiting Dispatch', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+          const SizedBox(height: 12),
+          const Text('Active GPS telemetry is secured.',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13, letterSpacing: 0.5)),
+          const Text('Monitoring secured frequencies for tasks.',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13, letterSpacing: 0.5)),
+          const SizedBox(height: 50),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: _QuickStatRow(lat: _lat, lng: _lng, battery: _batteryLevel),
+          ),
         ],
       ),
     );
@@ -392,19 +416,28 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              (accent ? AppColors.critical : AppColors.primary).withValues(alpha: 0.1),
+              AppColors.surface,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(12),
+          border: Border(top: BorderSide(color: accent ? AppColors.critical : AppColors.primary, width: 2)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(color: AppColors.textSecondary, fontSize: 9, letterSpacing: 1.5)),
-            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(color: AppColors.textSecondary, fontSize: 10, letterSpacing: 1.5)),
+            const SizedBox(height: 8),
             Text(value, style: TextStyle(
               color: accent ? AppColors.critical : Colors.white,
-              fontSize: 12, fontWeight: FontWeight.bold,
+              fontSize: 14, fontWeight: FontWeight.bold,
             )),
           ],
         ),

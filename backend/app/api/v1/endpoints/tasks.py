@@ -24,8 +24,8 @@ async def create_task(
     await db.commit()
     await db.refresh(task)
 
-    # ⚡ Fire AI dispatcher asynchronously — do NOT await
-    background_tasks.add_task(dispatch_task, str(task.id), db)
+    # Fire AI dispatcher asynchronously — opens its own DB session
+    background_tasks.add_task(dispatch_task, str(task.id))
 
     return {"task_id": str(task.id), "status": "pending", "message": "AI dispatcher activated."}
 

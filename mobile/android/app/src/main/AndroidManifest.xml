@@ -33,10 +33,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Google Maps API Key — replace YOUR_MAPS_API_KEY -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="YOUR_MAPS_API_KEY"/>
 
         <!-- Flutter embedding -->
         <meta-data

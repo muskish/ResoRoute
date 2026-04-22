@@ -15,6 +15,8 @@ import 'core/services/api_service.dart';
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
   debugPrint('[FCM Background] ${message.data}');
+}
+
 // Global navigator key — needed to push routes from outside widget tree (FCM tap)
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -127,7 +129,7 @@ class _ResoRouteAppState extends State<ResoRouteApp> {
       home: token != null
           ? VolunteerHomeScreen(
               token: token,
-              volunteerId: activeTask?['volunteer_id'] as String? ?? '',
+              volunteerId: widget.cache.getVolunteerId() ?? 'vol-123',
               cache: widget.cache,
             )
           : LoginScreen(cache: widget.cache),

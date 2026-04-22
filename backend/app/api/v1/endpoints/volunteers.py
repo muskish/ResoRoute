@@ -5,7 +5,7 @@ from uuid import UUID
 
 from app.core.database import get_db
 from app.models.volunteer import Volunteer
-from app.schemas.volunteer import VolunteerOut, FCMTokenUpdate
+from app.schemas.volunteer import VolunteerOut, FCMTokenUpdate, VolunteerUpdate
 
 router = APIRouter(prefix="/volunteers", tags=["volunteers"])
 
@@ -21,6 +21,26 @@ async def get_volunteer(volunteer_id: UUID, db: AsyncSession = Depends(get_db)):
     volunteer = await db.get(Volunteer, volunteer_id)
     if not volunteer:
         raise HTTPException(status_code=404, detail="Volunteer not found")
+    return volunteer
+
+
+@router.patch("/{volunteer_id}", response_model=VolunteerOut)
+async def update_volunteer(
+    volunteer_id: UUID,
+    body: VolunteerUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    volunteer = await db.get(Volunteer, volunteer_id)
+    if not volunteer:
+        raise HTTPException(status_code=404, detail="Volunteer not found")
+    if body.name is not None:
+        volunteer.name = body.name
+    if body.phone is not None:
+        volunteer.phone = body.phone
+    if body.skills is not None:
+        volunteer.skills = body.skills
+    await db.commit()
+    await db.refresh(volunteer)
     return volunteer
 
 
