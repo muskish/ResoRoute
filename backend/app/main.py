@@ -4,8 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.v1.endpoints import auth, tasks, volunteers
 from app.api.v1.websockets import volunteer_ws, dashboard_ws
+from app.services.fcm_service import init_firebase
 
 app = FastAPI(title="ResoRoute API", version="1.0.0")
+
+# Initialize Firebase for Push Notifications
+init_firebase()
 
 # ── CORS ──────────────────────────────────────────────────────
 app.add_middleware(

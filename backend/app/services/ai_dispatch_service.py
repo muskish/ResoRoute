@@ -126,8 +126,26 @@ async def _run_dispatch(task_id: str, db: AsyncSession):
     ws_sent = await manager.send_to_volunteer(assigned_id, alert_payload)
 
     if not ws_sent:
-        # TODO: FCM fallback — fetch fcm_token from DB and send push notification
-        print(f"Volunteer {assigned_id} not on WS — FCM fallback needed")
+        # ── FCM Fallback ───────────────────────────────────────
+        # If WebSocket fails, send a Push Notification
+        volunteer = await db.get(Volunteer, UUID(assigned_id))
+        if volunteer and volunteer.fcm_token:
+            from app.services.fcm_service import send_fcm_notification
+            send_fcm_notification(
+                token=volunteer.fcm_token,
+                title="🚨 EMERGENCY DISPATCH",
+                body=f"New Task: {task.title}. Tap for details.",
+                data={
+                    "task_id": str(task.id),
+                    "task_title": str(task.title),
+                    "priority": str(task.priority.value if task.priority else "medium"),
+                    "lat": str(task.lat),
+                    "lng": str(task.lng),
+                    "ai_reasoning": str(reasoning),
+                }
+            )
+        else:
+            print(f"[ai_dispatch] Volunteer {assigned_id} not on WS and no FCM token found.")
 
     # 7. Broadcast to dashboard
     await manager.broadcast({

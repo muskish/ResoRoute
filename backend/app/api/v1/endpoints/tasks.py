@@ -93,10 +93,27 @@ async def override_task(
     await db.commit()
 
     # Push alert to reassigned volunteer
-    await manager.send_to_volunteer(str(body.new_volunteer_id), {
+    ws_sent = await manager.send_to_volunteer(str(body.new_volunteer_id), {
         "event": "dispatch_alert",
         "data": {"task_id": str(task_id), "task_title": task.title, "lat": task.lat, "lng": task.lng}
     })
+    
+    if not ws_sent:
+        # FCM Fallback for manual override
+        target_volunteer = await db.get(Volunteer, body.new_volunteer_id)
+        if target_volunteer and target_volunteer.fcm_token:
+            from app.services.fcm_service import send_fcm_notification
+            send_fcm_notification(
+                token=target_volunteer.fcm_token,
+                title="🚨 MANUAL REASSIGNMENT",
+                body=f"Urgent: Coordinator reassigned task '{task.title}' to you.",
+                data={
+                    "task_id": str(task_id),
+                    "task_title": task.title,
+                    "lat": str(task.lat),
+                    "lng": str(task.lng),
+                }
+            )
     # Broadcast to dashboard
     await manager.broadcast({"event": "task_status_changed", "data": {
         "task_id": str(task_id), "status": "dispatched",
