@@ -9,6 +9,8 @@ from app.models.dispatch_log import DispatchLog, ActionTaken
 from app.schemas.task import TaskCreate, TaskOut, TaskStatusUpdate, TaskOverride
 from app.services.ai_dispatch_service import dispatch_task
 from app.services.connection_manager import manager
+from app.api.deps import get_current_user, require_admin
+from app.models.volunteer import Volunteer
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -18,6 +20,7 @@ async def create_task(
     body: TaskCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    admin: Volunteer = Depends(require_admin),
 ):
     task = Task(title=body.title, description=body.description, lat=body.lat, lng=body.lng)
     db.add(task)
@@ -31,7 +34,10 @@ async def create_task(
 
 
 @router.get("", response_model=list[TaskOut])
-async def get_tasks(db: AsyncSession = Depends(get_db)):
+async def get_tasks(
+    db: AsyncSession = Depends(get_db),
+    user: Volunteer = Depends(get_current_user),
+):
     result = await db.execute(
         select(Task).where(Task.status.not_in([TaskStatus.completed, TaskStatus.cancelled]))
     )
@@ -43,10 +49,15 @@ async def update_task_status(
     task_id: UUID,
     body: TaskStatusUpdate,
     db: AsyncSession = Depends(get_db),
+    user: Volunteer = Depends(get_current_user),
 ):
     task = await db.get(Task, task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
+
+    # Access Check: Admins can update any task, volunteers only their own.
+    if user.token_role != "admin" and task.assigned_volunteer_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this task")
 
     task.status = body.status
     await db.commit()
@@ -63,6 +74,7 @@ async def override_task(
     task_id: UUID,
     body: TaskOverride,
     db: AsyncSession = Depends(get_db),
+    admin: Volunteer = Depends(require_admin),
 ):
     task = await db.get(Task, task_id)
     if not task:
