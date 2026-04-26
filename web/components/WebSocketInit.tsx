@@ -21,8 +21,14 @@ export function WebSocketInit() {
           fetch(`${base}/api/v1/volunteers`, { headers }),
           fetch(`${base}/api/v1/tasks`,      { headers }),
         ])
-        if (vRes.ok) setVolunteers(await vRes.json())
-        if (tRes.ok) setTasks(await tRes.json())
+        if (vRes.ok) {
+          const vData = await vRes.json()
+          if (vData.length > 0) setVolunteers(vData)
+        }
+        if (tRes.ok) {
+          const tData = await tRes.json()
+          if (tData.length > 0) setTasks(tData)
+        }
       } catch {
         // Backend not running yet — expected during frontend-only dev
         console.warn('[WebSocketInit] Backend unreachable — skipping initial data load')

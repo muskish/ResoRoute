@@ -1,6 +1,5 @@
 'use client'
 import { useResoRouteStore } from '@/store/useResoRouteStore'
-import { useState } from 'react'
 
 export function TopBar() {
   const volunteers = useResoRouteStore((s) => s.volunteers)
@@ -9,9 +8,7 @@ export function TopBar() {
   const activeTasks = tasks.filter((t) => t.status !== 'completed').length
   const onGround    = volunteers.filter((v) => v.status !== 'offline').length
   const critical    = tasks.filter((t) => t.priority === 'critical').length
-
-  // Mock WS connection status
-  const [isConnected] = useState(true)
+  const isConnected = useResoRouteStore((s) => s.wsConnected)
 
   return (
     <header className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex flex-wrap justify-center items-center gap-4 md:gap-6 px-4 md:px-6 py-2 w-[95%] md:w-auto pointer-events-auto glass-panel">

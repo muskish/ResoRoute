@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useResoRouteStore } from '@/store/useResoRouteStore'
 
 export function useDashboardWebSocket() {
-  const { updateVolunteer, updateTask, addAILog } = useResoRouteStore()
+  const { updateVolunteer, updateTask, addAILog, setWsConnected } = useResoRouteStore()
   const retryDelay = useRef(1000)
 
   useEffect(() => {
@@ -18,6 +18,7 @@ export function useDashboardWebSocket() {
       ws.onopen = () => {
         console.log('[WS] Dashboard connected')
         retryDelay.current = 1000  // Reset backoff
+        setWsConnected(true)
       }
 
       ws.onmessage = (event) => {
@@ -42,9 +43,13 @@ export function useDashboardWebSocket() {
         }
       }
 
-      ws.onerror = () => console.warn('[WS] Connection error')
+      ws.onerror = () => {
+        console.warn('[WS] Connection error')
+        setWsConnected(false)
+      }
 
       ws.onclose = () => {
+        setWsConnected(false)
         if (destroyed) return
         const delay = Math.min(retryDelay.current, 30_000)
         retryDelay.current = delay * 2

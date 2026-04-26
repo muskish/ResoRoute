@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Loader } from '@googlemaps/js-api-loader'
 import { useResoRouteStore } from '@/store/useResoRouteStore'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? ''
@@ -83,13 +84,19 @@ function LiveMapWithKey() {
 
   const { volunteers, tasks } = useResoRouteStore()
 
+  const [overridePrompt, setOverridePrompt] = useState<{volunteerId: string, volunteerName: string, taskId: string, taskTitle: string} | null>(null)
+  const [isOverriding, setIsOverriding] = useState(false)
+  const [mapLoaded, setMapLoaded] = useState(false)
+
   // ── Init map once ──────────────────────────────────────────
   useEffect(() => {
     if (!mapRef.current || mapObj.current) return
-    const script = document.createElement('script')
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${API_KEY}&libraries=geometry`
-    script.async = true
-    script.onload = () => {
+    const loader = new Loader({
+      apiKey: API_KEY,
+      version: 'weekly',
+      libraries: ['geometry'],
+    })
+    loader.load().then(() => {
       mapObj.current = new google.maps.Map(mapRef.current!, {
         center: { lat: 19.0760, lng: 72.8777 },
         zoom: 13,
@@ -97,8 +104,8 @@ function LiveMapWithKey() {
         disableDefaultUI: true,
         zoomControl: true,
       })
-    }
-    document.head.appendChild(script)
+      setMapLoaded(true)
+    })
   }, [])
 
   // ── Sync volunteer markers ─────────────────────────────────
@@ -118,13 +125,15 @@ function LiveMapWithKey() {
           tasks.forEach((task) => {
             const taskPos = new google.maps.LatLng(task.lat, task.lng)
             const dist = google.maps.geometry.spherical.computeDistanceBetween(dropPos, taskPos)
-            if (dist < 100) console.log(`Override: volunteer ${v.id} → task ${task.id}`)
+            if (dist < 100) {
+              setOverridePrompt({ volunteerId: v.id, volunteerName: v.name, taskId: task.id, taskTitle: task.title })
+            }
           })
         })
         vMarkers.current.set(v.id, marker)
       }
     })
-  }, [volunteers, tasks])
+  }, [volunteers, tasks, mapLoaded])
 
   // ── Sync task markers ──────────────────────────────────────
   useEffect(() => {
@@ -143,7 +152,61 @@ function LiveMapWithKey() {
         tMarkers.current.set(t.id, marker)
       }
     })
-  }, [tasks])
+  }, [tasks, mapLoaded])
 
-  return <div ref={mapRef} style={{ width: '100vw', height: '100vh' }} />
+  const confirmOverride = async () => {
+    if (!overridePrompt) return
+    setIsOverriding(true)
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'}/api/v1/tasks/${overridePrompt.taskId}/override`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+        },
+        body: JSON.stringify({ volunteer_id: overridePrompt.volunteerId }),
+      })
+      if (!res.ok) throw new Error('Override failed')
+      // TODO: need toast notification later
+    } catch (e) {
+      console.error('Failed to override AI assignment:', e)
+      // TODO: need toast notification later
+    } finally {
+      setIsOverriding(false)
+      setOverridePrompt(null)
+    }
+  }
+
+  return (
+    <>
+      <div ref={mapRef} style={{ width: '100vw', height: '100vh' }} />
+      
+      {overridePrompt && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm pointer-events-auto">
+          <div className="glass-panel max-w-sm w-full p-6 flex flex-col gap-4">
+            <h3 className="text-white text-lg font-semibold leading-tight">Override AI Assignment?</h3>
+            <p className="text-white/70 text-sm">
+              Are you sure you want to manually assign <strong>{overridePrompt.volunteerName}</strong> to <strong>{overridePrompt.taskTitle}</strong>?
+            </p>
+            <div className="flex gap-3 justify-end mt-2">
+              <button
+                className="px-4 py-2 rounded text-white/60 hover:text-white transition-colors text-sm"
+                onClick={() => setOverridePrompt(null)}
+                disabled={isOverriding}
+              >
+                Cancel
+              </button>
+              <button
+                className="px-4 py-2 rounded bg-warning text-black font-semibold hover:bg-warning/80 transition-colors text-sm disabled:opacity-50"
+                onClick={confirmOverride}
+                disabled={isOverriding}
+              >
+                {isOverriding ? 'Confirming...' : 'Confirm Override'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
 }

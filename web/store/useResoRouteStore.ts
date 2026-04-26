@@ -37,12 +37,35 @@ interface ResoRouteStore {
   updateVolunteer: (data: Partial<Volunteer> & { id: string }) => void
   updateTask:      (data: Partial<Task> & { id: string }) => void
   addAILog:        (log: AILogEntry) => void
+  wsConnected:     boolean
+  setWsConnected:  (status: boolean) => void
 }
 
 export const useResoRouteStore = create<ResoRouteStore>((set) => ({
-  volunteers: [],
-  tasks: [],
+  volunteers: [
+    {
+      id: 'v1',
+      name: 'Muskan',
+      lat: 19.0770,
+      lng: 72.8780,
+      status: 'available',
+      battery_level: 80,
+      skills: ['medical']
+    }
+  ],
+  tasks: [
+    {
+      id: 't1',
+      title: 'Building Collapse',
+      priority: 'critical',
+      lat: 19.0765,
+      lng: 72.8775,
+      status: 'pending',
+      assigned_volunteer_id: null
+    }
+  ],
   aiLogs: [],
+  wsConnected: false,
 
   setVolunteers: (volunteers) => set({ volunteers }),
   setTasks:      (tasks) => set({ tasks }),
@@ -59,4 +82,6 @@ export const useResoRouteStore = create<ResoRouteStore>((set) => ({
 
   addAILog: (log) =>
     set((state) => ({ aiLogs: [log, ...state.aiLogs].slice(0, 100) })),
+  
+  setWsConnected: (status) => set({ wsConnected: status }),
 }))
