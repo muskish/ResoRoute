@@ -1,8 +1,8 @@
 'use client'
-import { useResoRouteStore } from '@/store/useResoRouteStore'
+import { useDispatchStore } from '@/store/dispatchStore'
 
 export function AgentActivityFeed() {
-  const aiLogs = useResoRouteStore((s) => s.aiLogs)
+  const tasks = useDispatchStore((s) => s.tasks)
 
   return (
     <aside
@@ -16,19 +16,19 @@ export function AgentActivityFeed() {
         AI Dispatch Log
       </p>
 
-      {aiLogs.length === 0 && (
+      {tasks.length === 0 && (
         <div className="glass-panel p-4 text-surface text-sm text-center opacity-50">
           Awaiting first dispatch…
         </div>
       )}
 
-      {aiLogs.map((log) => (
+      {tasks.map((task) => (
         <div
-          key={log.id}
+          key={task.task_id}
           className="glass-panel p-3 animate-slide-in"
         >
-          <p className="text-primary text-[10px] font-mono mb-1">{log.timestamp}</p>
-          <p className="text-white/90 text-xs leading-relaxed">{log.message}</p>
+          <p className="text-[#64FFDA] text-[10px] font-mono mb-1">{task.task_id.toUpperCase()}</p>
+          <p className="text-white/90 text-xs leading-relaxed">{task.ai_agent_reasoning || 'Analyzing situation...'}</p>
         </div>
       ))}
     </aside>

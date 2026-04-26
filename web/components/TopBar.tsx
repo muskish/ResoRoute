@@ -1,13 +1,13 @@
 'use client'
-import { useResoRouteStore } from '@/store/useResoRouteStore'
+import { useDispatchStore } from '@/store/dispatchStore'
 
 export function TopBar() {
-  const volunteers = useResoRouteStore((s) => s.volunteers)
-  const tasks      = useResoRouteStore((s) => s.tasks)
+  const volunteers = useDispatchStore((s) => s.volunteers)
+  const tasks      = useDispatchStore((s) => s.tasks)
 
-  const activeTasks = tasks.filter((t) => t.status !== 'completed').length
-  const onGround    = volunteers.filter((v) => v.status !== 'offline').length
-  const critical    = tasks.filter((t) => t.priority === 'critical' && t.status !== 'completed').length
+  const activeTasks = tasks.filter((t) => t.status === 'pending' || t.status === 'sos').length
+  const onGround    = volunteers.filter((v) => v.status === 'active' || v.status === 'busy').length
+  const critical    = tasks.filter((t) => t.priority === 'critical').length
 
   return (
     <header className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-6 px-6 py-2 pointer-events-auto glass-panel">

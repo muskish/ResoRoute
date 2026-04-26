@@ -16,6 +16,16 @@ const config: Config = {
         secondary:  '#64FFDA',   // Cyan — Info / Low priority
         critical:   '#FF2A2A',   // Red — Critical alert
         warning:    '#FFD700',   // Gold — En route
+        dispatch: {
+          bg: '#0B0C10',
+          surface: '#1F2833',
+          green: '#00FF41',
+          cyan: '#64FFDA',
+          red: '#FF2A2A',
+          yellow: '#FFC300',
+          textMain: '#FFFFFF',
+          textMuted: '#8B9DAE'
+        }
       },
       fontFamily: {
         sans: ['Inter', 'sans-serif'],

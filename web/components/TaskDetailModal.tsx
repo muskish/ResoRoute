@@ -1,24 +1,23 @@
 'use client'
-import { Task } from '@/store/useResoRouteStore'
+import { Task } from '@/store/dispatchStore'
 import { PriorityBadge } from './PriorityBadge'
 
 interface Props {
   task: Task | null
   onClose: () => void
-  onOverride: (taskId: string) => void
 }
 
-export function TaskDetailModal({ task, onClose, onOverride }: Props) {
+export function TaskDetailModal({ task, onClose }: Props) {
   if (!task) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm pointer-events-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm pointer-events-auto">
       <div className="glass-panel w-full max-w-md p-6 flex flex-col gap-4">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
             <PriorityBadge priority={task.priority} />
-            <h2 className="text-white font-semibold text-lg leading-tight mt-1">{task.title}</h2>
+            <h2 className="text-white font-semibold text-lg leading-tight mt-1">{task.description}</h2>
           </div>
           <button
             onClick={onClose}
@@ -48,7 +47,7 @@ export function TaskDetailModal({ task, onClose, onOverride }: Props) {
 
         {/* Actions */}
         <button
-          onClick={() => onOverride(task.id)}
+          onClick={() => console.log('Override AI assignment for', task.task_id)}
           className="
             mt-2 w-full py-2 rounded-lg border border-warning/60
             text-warning font-mono text-sm tracking-wider
@@ -61,3 +60,7 @@ export function TaskDetailModal({ task, onClose, onOverride }: Props) {
     </div>
   )
 }
+
+
+
+
