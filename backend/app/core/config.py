@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     GOOGLE_API_KEY: str = ""               # Gemini AI key (for ai-engine)
     FIREBASE_CREDENTIALS_PATH: str = ""
+    FIREBASE_SERVICE_ACCOUNT_JSON: str = "" # Raw JSON string for Firebase
     ALLOWED_ORIGINS: str = "http://localhost:3000"
 
     @property

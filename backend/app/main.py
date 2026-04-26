@@ -1,12 +1,19 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 from app.core.config import settings
+from app.core.rate_limiter import limiter
 from app.api.v1.endpoints import auth, tasks, volunteers
 from app.api.v1.websockets import volunteer_ws, dashboard_ws
 from app.services.fcm_service import init_firebase
 
 app = FastAPI(title="ResoRoute API", version="1.0.0")
+
+# Setup Rate Limiting
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Initialize Firebase for Push Notifications
 init_firebase()
