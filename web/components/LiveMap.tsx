@@ -81,6 +81,7 @@ function LiveMapWithKey() {
   const mapObj   = useRef<google.maps.Map | null>(null)
   const vMarkers = useRef<Map<string, google.maps.Marker>>(new Map())
   const tMarkers = useRef<Map<string, google.maps.Marker>>(new Map())
+  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null)
 
   const { volunteers, tasks } = useResoRouteStore()
 
@@ -104,6 +105,7 @@ function LiveMapWithKey() {
         disableDefaultUI: true,
         zoomControl: true,
       })
+      infoWindowRef.current = new google.maps.InfoWindow({ disableAutoPan: true })
       setMapLoaded(true)
     })
   }, [])
@@ -120,6 +122,22 @@ function LiveMapWithKey() {
         m.setIcon(icon)
       } else {
         const marker = new google.maps.Marker({ position: pos, map: mapObj.current!, icon, draggable: true })
+        
+        marker.addListener('mouseover', () => {
+          infoWindowRef.current?.setContent(`
+            <div style="font-family: monospace; color: #fff; width: max-content; padding: 2px;">
+              <div style="color: #00FF41; font-weight: bold; font-size: 14px; margin-bottom: 4px;">${v.name}</div>
+              <div style="font-size: 11px; color: #8B9DAE;">STATUS: <span style="color: ${COLORS[v.status] ?? '#fff'}">${v.status.toUpperCase()}</span></div>
+              <div style="font-size: 11px; color: #8B9DAE;">BATTERY: <span style="color: #fff">${v.battery_level}%</span></div>
+              <div style="font-size: 11px; color: #8B9DAE; margin-top: 4px;">SKILLS: ${v.skills.join(', ')}</div>
+            </div>
+          `);
+          infoWindowRef.current?.open(mapObj.current, marker);
+        });
+        marker.addListener('mouseout', () => {
+          infoWindowRef.current?.close();
+        });
+
         marker.addListener('dragend', () => {
           const dropPos = marker.getPosition()!
           tasks.forEach((task) => {
@@ -149,7 +167,26 @@ function LiveMapWithKey() {
       const icon  = { url: markerSVG(color), scaledSize: new google.maps.Size(20, 20) }
       if (!tMarkers.current.has(t.id)) {
         const marker = new google.maps.Marker({ position: pos, map: mapObj.current!, icon })
+        
+        marker.addListener('mouseover', () => {
+          infoWindowRef.current?.setContent(`
+            <div style="font-family: monospace; color: #fff; max-width: 200px; padding: 2px;">
+              <div style="color: ${color}; font-weight: bold; font-size: 12px; margin-bottom: 4px;">[${t.priority.toUpperCase()}] TASK</div>
+              <div style="font-size: 12px; color: #fff; line-height: 1.4; white-space: pre-wrap;">${t.title}</div>
+              <div style="font-size: 10px; color: #8B9DAE; margin-top: 6px;">STATUS: <span style="color: #64FFDA">${t.status.toUpperCase()}</span></div>
+            </div>
+          `);
+          infoWindowRef.current?.open(mapObj.current, marker);
+        });
+        marker.addListener('mouseout', () => {
+          infoWindowRef.current?.close();
+        });
+        
         tMarkers.current.set(t.id, marker)
+      } else {
+        const m = tMarkers.current.get(t.id)!
+        m.setPosition(pos)
+        m.setIcon(icon)
       }
     })
   }, [tasks, mapLoaded])

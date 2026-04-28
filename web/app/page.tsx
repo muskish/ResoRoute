@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 export default function LandingPage() {
   return (
-    <div className="relative min-h-screen bg-[#0B0C10] text-white overflow-hidden font-mono">
+    <div className="relative min-h-screen bg-[#0B0C10] text-white overflow-x-hidden overflow-y-auto font-mono">
       {/* Background Grid & Glows */}
       <div 
         className="absolute inset-0 z-0 opacity-10 pointer-events-none"
@@ -178,8 +178,11 @@ export default function LandingPage() {
       </section>
 
       {/* Footer */}
-      <footer className="border-t border-[#1F2833] py-8 text-center text-[#8B9DAE] text-xs uppercase tracking-widest">
+      <footer className="border-t border-[#1F2833] py-8 text-center text-[#8B9DAE] text-xs uppercase tracking-widest flex flex-col gap-2">
         <p>&copy; {new Date().getFullYear()} ResoRoute Command Center. All Access Logged.</p>
+        <p className="text-[#64FFDA] mt-2 font-bold tracking-widest text-[10px]">
+          TEAM: RAUNAK GUPTA | MUSKAN SHAIKH | ANANYA DHIMAN | TYRA JAVED
+        </p>
       </footer>
     </div>
   );
