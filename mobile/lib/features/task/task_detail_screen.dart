@@ -5,6 +5,7 @@ import '../../core/services/api_service.dart';
 import '../../shared/widgets/priority_badge.dart';
 import '../../shared/widgets/swipe_to_confirm.dart';
 import '../map/map_screen.dart';
+import 'package:battery_plus/battery_plus.dart';
 
 class TaskDetailScreen extends StatefulWidget {
   final Map<String, dynamic> taskData;
@@ -30,13 +31,46 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   bool _accepting = false;
   bool _accepted  = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // Restore accepted state — if task_id in cache matches, user already accepted
+    final cached = widget.cache.getActiveTask();
+    final thisId = widget.taskData['task_id'] as String?;
+    if (cached != null && cached['task_id'] == thisId && cached['_accepted'] == true) {
+      _accepted = true;
+    }
+  }
+
   Future<void> _acceptTask() async {
+    final batteryLevel = await Battery().batteryLevel;
+    if (batteryLevel < 20) {
+      if (!mounted) return;
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Row(children: [Icon(Icons.battery_alert, color: AppColors.critical), SizedBox(width: 8), Text('Low Battery', style: TextStyle(color: AppColors.critical))]),
+          content: Text('Your battery is at $batteryLevel%. Are you sure you want to accept this task? You may drop offline mid-rescue.', style: const TextStyle(color: Colors.white)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL', style: TextStyle(color: AppColors.textSecondary))),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ACCEPT ANYWAY', style: TextStyle(color: AppColors.critical))),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+
     final taskId = widget.taskData['task_id'] as String?;
     setState(() => _accepting = true);
     try {
       if (taskId != null) {
         await widget.api.updateTaskStatus(taskId, 'in_progress');
       }
+      // Persist accepted flag so revisiting this screen shows swipe-to-complete
+      final updatedTask = Map<String, dynamic>.from(widget.taskData);
+      updatedTask['_accepted'] = true;
+      await widget.cache.saveActiveTask(updatedTask);
       setState(() { _accepted = true; _accepting = false; });
 
       // Navigate to map with full route
@@ -70,8 +104,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     try {
       if (taskId != null) await widget.api.updateTaskStatus(taskId, 'completed');
     } catch (_) {}
+    // Save to history before clearing
+    await widget.cache.saveCompletedTask(widget.taskData);
     await widget.cache.clearActiveTask();
-    if (mounted) Navigator.pop(context);
+    // Pop with 'completed' so VolunteerHomeScreen removes the active task card
+    if (mounted) Navigator.pop(context, 'completed');
   }
 
   @override
@@ -196,10 +233,43 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
             Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).padding.bottom + 20),
               child: _accepted
-                  ? SwipeToConfirm(
-                      label: 'SWIPE TO MARK COMPLETE',
-                      color: AppColors.secondary,
-                      onConfirmed: _completeTask,
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Navigate button — always available after accepting
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MapScreen(
+                                  taskData: widget.taskData,
+                                  currentLat: widget.currentLat,
+                                  currentLng: widget.currentLng,
+                                  api: widget.api,
+                                ),
+                              ),
+                            ).then((result) {
+                              if (result == 'completed') _completeTask();
+                            });
+                          },
+                          icon: const Icon(Icons.navigation, color: AppColors.background, size: 18),
+                          label: const Text('NAVIGATE TO SCENE',
+                              style: TextStyle(color: AppColors.background, fontWeight: FontWeight.bold, letterSpacing: 1.5, fontSize: 13)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isCrit ? AppColors.critical : AppColors.primary,
+                            minimumSize: const Size(double.infinity, 52),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // Swipe to complete
+                        SwipeToConfirm(
+                          label: 'SWIPE TO MARK COMPLETE',
+                          color: AppColors.secondary,
+                          onConfirmed: _completeTask,
+                        ),
+                      ],
                     )
                   : ElevatedButton(
                       onPressed: _accepting ? null : _acceptTask,

@@ -14,15 +14,15 @@ Future<void> initBackgroundService() async {
   await service.configure(
     androidConfiguration: AndroidConfiguration(
       onStart: _backgroundEntryPoint,
-      autoStart: true,
+      autoStart: false,
       isForegroundMode: true,
-      notificationChannelId: 'resoroute_location',
       initialNotificationTitle: 'ResoRoute Active',
       initialNotificationContent: 'GPS telemetry running',
       foregroundServiceNotificationId: 888,
+      foregroundServiceTypes: [AndroidForegroundType.location],
     ),
     iosConfiguration: IosConfiguration(
-      autoStart: true,
+      autoStart: false,
       onForeground: _backgroundEntryPoint,
       onBackground: _iosBackground,
     ),
@@ -30,8 +30,11 @@ Future<void> initBackgroundService() async {
 }
 
 /// Sends volunteerId + token to the background isolate so it can ping.
-void startBackgroundPing({required String volunteerId, required String token}) {
+Future<void> startBackgroundPing({required String volunteerId, required String token}) async {
   final service = FlutterBackgroundService();
+  if (!(await service.isRunning())) {
+    await service.startService();
+  }
   service.invoke('start_ping', {'volunteer_id': volunteerId, 'token': token});
 }
 

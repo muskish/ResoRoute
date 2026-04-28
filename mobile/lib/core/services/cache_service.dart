@@ -45,4 +45,21 @@ class CacheService {
   // Volunteer ID
   Future<void> saveVolunteerId(String id) => _box.put('vol_id', id);
   String? getVolunteerId() => _box.get('vol_id') as String?;
+
+  // Completed tasks history
+  Future<void> saveCompletedTask(Map<String, dynamic> taskData) async {
+    final list = getCompletedTasks();
+    // Prepend so newest is first; cap at 50 entries
+    list.insert(0, {...taskData, '_completedAt': DateTime.now().toIso8601String()});
+    if (list.length > 50) list.removeLast();
+    await _box.put('completed_tasks', jsonEncode(list));
+  }
+
+  List<Map<String, dynamic>> getCompletedTasks() {
+    final raw = _box.get('completed_tasks') as String?;
+    if (raw == null) return [];
+    return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> clearCompletedTasks() => _box.delete('completed_tasks');
 }

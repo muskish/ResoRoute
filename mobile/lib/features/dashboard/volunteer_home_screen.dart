@@ -11,7 +11,9 @@ import '../../core/services/connectivity_service.dart';
 import '../../shared/widgets/pulse_indicator.dart';
 import '../../shared/widgets/priority_badge.dart';
 import '../task/task_detail_screen.dart';
+import '../task/task_history_screen.dart';
 import '../profile/profile_screen.dart';
+import 'package:resoroute_mobile/main.dart' show showDispatchNotification;
 
 class VolunteerHomeScreen extends StatefulWidget {
   final String token;
@@ -54,6 +56,7 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
     _lat = 19.0760;
     _lng = 72.8777;
 
+    _loadBattery();       // Read real battery immediately — don't wait for first ping
     _loadProfile();
     _startLocationTracking();
     _connectWebSocket();
@@ -65,6 +68,11 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
       volunteerId: widget.volunteerId,
       onStatusChange: (online) => setState(() => _isOnline = online),
     );
+  }
+
+  Future<void> _loadBattery() async {
+    final level = await _battery.batteryLevel;
+    if (mounted) setState(() => _batteryLevel = level);
   }
 
   Future<void> _loadProfile() async {
@@ -89,26 +97,45 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
         await widget.cache.saveActiveTask(payload);
         if (mounted) setState(() { _activeTask = payload; _status = 'en_route'; });
 
-        // Auto-navigate to task detail
+        // Fire a system-level notification (works even when app is in background)
+        final taskTitle = payload['task_title'] as String? ?? 'Emergency Dispatch';
+        await showDispatchNotification(
+          title: '🚨 DISPATCH — $taskTitle',
+          body: 'You have been selected by the AI. Tap to view task details.',
+        );
+
+        // Polite notification banner (in-app, when app is open)
         if (mounted) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => TaskDetailScreen(
-                taskData: payload,
-                cache: widget.cache,
-                api: _api,
-                currentLat: _lat,
-                currentLng: _lng,
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('🚨 New Dispatch Assigned!'),
+              backgroundColor: AppColors.primary,
+              duration: const Duration(seconds: 10),
+              action: SnackBarAction(
+                label: 'VIEW TASK',
+                textColor: AppColors.background,
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => TaskDetailScreen(
+                        taskData: payload,
+                        cache: widget.cache,
+                        api: _api,
+                        currentLat: _lat,
+                        currentLng: _lng,
+                      ),
+                    ),
+                  ).then((_) {
+                    setState(() {
+                      _activeTask = widget.cache.getActiveTask();
+                      _status = _activeTask == null ? 'available' : 'en_route';
+                    });
+                  });
+                },
               ),
             ),
-          ).then((_) {
-            // Refresh state when returning from task
-            setState(() {
-              _activeTask = widget.cache.getActiveTask();
-              _status = _activeTask == null ? 'available' : 'en_route';
-            });
-          });
+          );
         }
       },
     );
@@ -214,6 +241,14 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
               const SizedBox(width: 8),
             ],
           ),
+        ),
+        // History
+        IconButton(
+          icon: const Icon(Icons.history, color: AppColors.textSecondary),
+          tooltip: 'Task History',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => TaskHistoryScreen(cache: widget.cache),
+          )),
         ),
         // Profile
         IconButton(
@@ -332,7 +367,20 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
           currentLng: _lng,
         ),
       ),
-    );
+    ).then((result) {
+      // If volunteer completed the task, clear the card from home screen
+      if (result == 'completed') {
+        setState(() {
+          _activeTask = null;
+          _status = 'available';
+        });
+      } else {
+        // Refresh from cache in case they accepted (so _accepted flag is restored on re-open)
+        setState(() {
+          _activeTask = widget.cache.getActiveTask();
+        });
+      }
+    });
   }
 }
 
@@ -343,10 +391,25 @@ class _ActiveTaskCard extends StatelessWidget {
   final VoidCallback onTap;
   const _ActiveTaskCard({required this.task, required this.onTap});
 
+  // Extract distance string from reasoning text e.g. "approximately 2.3 km"
+  String? _extractDistance(String reasoning) {
+    final match = RegExp(r'approximately ([\d.]+ km)').firstMatch(reasoning);
+    return match?.group(1);
+  }
+
+  // Extract ETA string e.g. "about 8 minute(s) away"
+  String? _extractEta(String reasoning) {
+    final match = RegExp(r'(less than a minute away|about [\d]+ (?:minute|hour)(?:s)? away)').firstMatch(reasoning);
+    return match?.group(1);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final priority = task['priority'] as String? ?? 'medium';
-    final isCrit   = priority == 'critical';
+    final priority  = task['priority'] as String? ?? 'medium';
+    final isCrit    = priority == 'critical';
+    final reasoning = task['ai_reasoning'] as String? ?? '';
+    final distance  = _extractDistance(reasoning);
+    final eta       = _extractEta(reasoning);
 
     return GestureDetector(
       onTap: onTap,
@@ -375,11 +438,25 @@ class _ActiveTaskCard extends StatelessWidget {
               task['task_title'] as String? ?? 'Task',
               style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 6),
+            // Distance + ETA chips
+            if (distance != null || eta != null) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (distance != null)
+                    _InfoChip(icon: Icons.near_me, label: distance, color: AppColors.secondary),
+                  if (eta != null)
+                    _InfoChip(icon: Icons.access_time, label: eta, color: AppColors.warning),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
             Text(
-              task['ai_reasoning'] as String? ?? '',
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.5),
-              maxLines: 2, overflow: TextOverflow.ellipsis,
+              reasoning,
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.6),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -387,6 +464,34 @@ class _ActiveTaskCard extends StatelessWidget {
     );
   }
 }
+
+class _InfoChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _InfoChip({required this.icon, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 5),
+          Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
+
 
 class _QuickStatRow extends StatelessWidget {
   final double lat, lng;

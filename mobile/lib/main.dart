@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/cache_service.dart';
 import 'core/services/background_service.dart';
@@ -9,6 +10,30 @@ import 'features/auth/login_screen.dart';
 import 'features/dashboard/volunteer_home_screen.dart';
 import 'features/task/task_detail_screen.dart';
 import 'core/services/api_service.dart';
+
+/// Global notifications plugin instance
+final FlutterLocalNotificationsPlugin localNotifications = FlutterLocalNotificationsPlugin();
+
+/// Show a local notification — call this from anywhere
+Future<void> showDispatchNotification({required String title, required String body}) async {
+  const androidDetails = AndroidNotificationDetails(
+    'resoroute_dispatch',
+    'Dispatch Alerts',
+    channelDescription: 'Critical emergency dispatch alerts from ResoRoute',
+    importance: Importance.max,
+    priority: Priority.high,
+    playSound: true,
+    enableVibration: true,
+    color: Color(0xFF00FF41),
+    icon: '@mipmap/ic_launcher',
+  );
+  await localNotifications.show(
+    0,
+    title,
+    body,
+    const NotificationDetails(android: androidDetails),
+  );
+}
 
 // FCM background handler — must be top-level
 @pragma('vm:entry-point')
@@ -29,6 +54,17 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('[main] Failed to load .env file: $e');
   }
+
+  // ── Initialize flutter_local_notifications ────────────────────────────────
+  const initSettings = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+  );
+  await localNotifications.initialize(initSettings);
+
+  // ── Request notification permission on Android 13+ ────────────────────────
+  final androidPlugin = localNotifications
+      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await androidPlugin?.requestNotificationsPermission();
 
   bool firebaseReady = false;
   try {

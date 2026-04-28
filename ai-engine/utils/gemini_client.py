@@ -22,7 +22,7 @@ def get_client() -> genai.Client:
         _client = genai.Client(api_key=_api_key)
     return _client
 
-MODEL_ID = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-preview-04-17")
+MODEL_ID = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 
 async def generate_json(system_prompt: str, user_message: str, response_schema=None) -> str:
