@@ -58,3 +58,13 @@ def _haversine_seconds(origin: tuple[float, float], dest: tuple[float, float]) -
     distance_m = R * 2 * math.asin(math.sqrt(a))
     speed_ms = 30_000 / 3600  # 30 km/h in m/s
     return int(distance_m / speed_ms)
+
+
+def haversine_km(origin: tuple[float, float], dest: tuple[float, float]) -> float:
+    """Returns straight-line distance in kilometres between two lat/lng points."""
+    R = 6_371.0
+    lat1, lon1 = math.radians(origin[0]), math.radians(origin[1])
+    lat2, lon2 = math.radians(dest[0]), math.radians(dest[1])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return R * 2 * math.asin(math.sqrt(a))

@@ -31,5 +31,10 @@ class Volunteer(Base):
     last_pinged_at  = Column(DateTime(timezone=True), nullable=True)
     fcm_token       = Column(String, nullable=True)    # Firebase push fallback
 
-    tasks           = relationship("Task", back_populates="assigned_volunteer")
+    tasks           = relationship(
+        "Task",
+        back_populates="assigned_volunteer",
+        foreign_keys="Task.assigned_volunteer_id",  # disambiguate from Task.reporter_id
+    )
+
     dispatch_logs   = relationship("DispatchLog", back_populates="volunteer")

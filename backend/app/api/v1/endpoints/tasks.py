@@ -23,9 +23,16 @@ async def create_task(
     body: TaskCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    admin: Volunteer = Depends(require_admin),
+    reporter: Volunteer = Depends(get_current_user),   # volunteers + admins can report
 ):
-    task = Task(title=body.title, description=body.description, lat=body.lat, lng=body.lng)
+    task = Task(
+        title=body.title,
+        description=body.description,
+        lat=body.lat,
+        lng=body.lng,
+        reported_by=reporter.name,
+        reporter_id=reporter.id,   # used to exclude reporter from being dispatched to their own incident
+    )
     db.add(task)
     await db.commit()
     await db.refresh(task)
@@ -45,6 +52,18 @@ async def get_tasks(
         select(Task).where(Task.status.not_in([TaskStatus.completed, TaskStatus.cancelled]))
     )
     return result.scalars().all()
+
+
+@router.get("/{task_id}", response_model=TaskOut)
+async def get_task(
+    task_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: Volunteer = Depends(get_current_user),
+):
+    task = await db.get(Task, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
 
 
 @router.patch("/{task_id}/status", response_model=TaskOut)

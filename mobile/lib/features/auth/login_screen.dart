@@ -5,6 +5,7 @@ import '../../core/services/cache_service.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/background_service.dart';
 import '../dashboard/volunteer_home_screen.dart';
+import 'package:geolocator/geolocator.dart';
 import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -48,6 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       // ── FCM token registration ─────────────────────────────
       try {
+        await FirebaseMessaging.instance.requestPermission();
         final fcmToken = await FirebaseMessaging.instance.getToken();
         if (fcmToken != null && volunteerId.isNotEmpty) {
           await _api.updateFcmToken(volunteerId, fcmToken);
@@ -57,9 +59,18 @@ class _LoginScreenState extends State<LoginScreen> {
         debugPrint('[FCM] Token registration skipped: $e');
       }
 
+      // ── Request Location Permissions ──────────────────────────
+      LocationPermission perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        perm = await Geolocator.requestPermission();
+        if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+          throw Exception('Location permission is strictly required for dispatch matching.');
+        }
+      }
+
       // ── Start background GPS ping ──────────────────────────
       try {
-        startBackgroundPing(volunteerId: volunteerId, token: token);
+        await startBackgroundPing(volunteerId: volunteerId, token: token);
       } catch (e) {
         debugPrint('[BG] Background ping start failed: $e');
       }
