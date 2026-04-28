@@ -8,10 +8,12 @@ class WebSocketService {
   StreamSubscription? _subscription;
 
   /// Connect and listen. [onDispatch] fires on incoming dispatch_alert events.
+  /// [onRawMessage] fires for any other event (e.g. report_status_update).
   void connect({
     required String volunteerId,
     required String token,
     required void Function(Map<String, dynamic> payload) onDispatch,
+    void Function(String event, Map<String, dynamic> data)? onRawMessage,
   }) {
     final uri = Uri.parse(
       '${AppConstants.volunteerWs(volunteerId)}?token=$token',
@@ -20,13 +22,17 @@ class WebSocketService {
 
     _subscription = _channel!.stream.listen(
       (raw) {
-        final data = jsonDecode(raw as String) as Map<String, dynamic>;
-        if (data['event'] == 'dispatch_alert') {
-          onDispatch(data['data'] as Map<String, dynamic>);
+        final msg   = jsonDecode(raw as String) as Map<String, dynamic>;
+        final event = msg['event'] as String? ?? '';
+        final data  = (msg['data'] ?? {}) as Map<String, dynamic>;
+        if (event == 'dispatch_alert') {
+          onDispatch(data);
+        } else {
+          onRawMessage?.call(event, data);
         }
       },
-      onError: (e) => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch),
-      onDone:  () => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch),
+      onError: (e) => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage),
+      onDone:  () => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage),
     );
   }
 
@@ -54,9 +60,10 @@ class WebSocketService {
     required String volunteerId,
     required String token,
     required void Function(Map<String, dynamic>) onDispatch,
+    void Function(String, Map<String, dynamic>)? onRawMessage,
   }) {
     Future.delayed(const Duration(seconds: 5), () {
-      connect(volunteerId: volunteerId, token: token, onDispatch: onDispatch);
+      connect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage);
     });
   }
 

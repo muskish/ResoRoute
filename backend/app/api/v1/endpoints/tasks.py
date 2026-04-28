@@ -23,9 +23,16 @@ async def create_task(
     body: TaskCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    admin: Volunteer = Depends(require_admin),
+    reporter: Volunteer = Depends(get_current_user),   # volunteers + admins can report
 ):
-    task = Task(title=body.title, description=body.description, lat=body.lat, lng=body.lng)
+    task = Task(
+        title=body.title,
+        description=body.description,
+        lat=body.lat,
+        lng=body.lng,
+        reported_by=reporter.name,
+        reporter_id=reporter.id,   # used to exclude reporter from being dispatched to their own incident
+    )
     db.add(task)
     await db.commit()
     await db.refresh(task)

@@ -33,9 +33,15 @@ class Task(Base):
     req_skills            = Column(ARRAY(String), nullable=False, default=[])
     lat                   = Column(Float, nullable=False)
     lng                   = Column(Float, nullable=False)
+    reported_by           = Column(String(200), nullable=True)   # name of whoever filed the report
+    reporter_id           = Column(UUID(as_uuid=True), ForeignKey("volunteers.id"), nullable=True)  # exclude from dispatch
     status                = Column(Enum(TaskStatus), default=TaskStatus.pending, nullable=False)
     assigned_volunteer_id = Column(UUID(as_uuid=True), ForeignKey("volunteers.id"), nullable=True)
     created_at            = Column(DateTime(timezone=True), server_default=func.now())
 
-    assigned_volunteer    = relationship("Volunteer", back_populates="tasks")
+    assigned_volunteer    = relationship(
+        "Volunteer",
+        back_populates="tasks",
+        foreign_keys=[assigned_volunteer_id],   # disambiguate from reporter_id
+    )
     dispatch_logs         = relationship("DispatchLog", back_populates="task")

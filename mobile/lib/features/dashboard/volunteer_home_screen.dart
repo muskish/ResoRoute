@@ -12,6 +12,7 @@ import '../../shared/widgets/pulse_indicator.dart';
 import '../../shared/widgets/priority_badge.dart';
 import '../task/task_detail_screen.dart';
 import '../task/task_history_screen.dart';
+import '../task/report_incident_screen.dart';
 import '../profile/profile_screen.dart';
 import 'package:resoroute_mobile/main.dart' show showDispatchNotification;
 
@@ -138,6 +139,31 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
           );
         }
       },
+      onRawMessage: (event, data) async {
+        // Reporter gets notified when their incident is picked up
+        if (event == 'report_status_update') {
+          final taskId = data['task_id'] as String?;
+          if (taskId != null) {
+            await widget.cache.updateReportedTaskStatus(taskId, {
+              'status':         data['status'] ?? 'dispatched',
+              'volunteer_name': data['volunteer_name'] ?? '',
+              'eta_text':       data['eta_text'] ?? '',
+              'message':        data['message'] ?? '',
+            });
+          }
+          if (mounted) {
+            setState(() {}); // rebuild to show updated My Reports card
+            final msg = data['message'] as String? ?? 'Help is on the way!';
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('✅ $msg'),
+                backgroundColor: const Color(0xFF00C853),
+                duration: const Duration(seconds: 6),
+              ),
+            );
+          }
+        }
+      },
     );
   }
 
@@ -210,6 +236,23 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
             ],
           ),
         ),
+      ),
+      // Report Incident FAB
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ReportIncidentScreen(
+              api: _api,
+              cache: widget.cache,
+              currentLat: _lat,
+              currentLng: _lng,
+            ),
+          ),
+        ),
+        backgroundColor: AppColors.critical,
+        icon: const Icon(Icons.add_alert, color: Colors.white),
+        label: const Text('REPORT', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1)),
       ),
     );
   }
@@ -301,10 +344,12 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
   }
 
   Widget get _idleSection {
-    return Center(
+    final reportedTasks = widget.cache.getReportedTasks();
+    return SingleChildScrollView(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          const SizedBox(height: 40),
+          // Radar pulse icon
           Container(
             padding: const EdgeInsets.all(40),
             decoration: BoxDecoration(
@@ -312,25 +357,28 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
               boxShadow: [
                 BoxShadow(
                   color: AppColors.primary.withValues(alpha: 0.1),
-                  blurRadius: 50,
-                  spreadRadius: 20,
+                  blurRadius: 50, spreadRadius: 20,
                 )
               ],
             ),
             child: const Icon(Icons.radar, color: AppColors.primary, size: 80),
           ),
-          const SizedBox(height: 30),
-          const Text('Awaiting Dispatch', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
+          const Text('Awaiting Dispatch',
+            style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+          const SizedBox(height: 8),
           const Text('Active GPS telemetry is secured.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13, letterSpacing: 0.5)),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
           const Text('Monitoring secured frequencies for tasks.',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13, letterSpacing: 0.5)),
-          const SizedBox(height: 50),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+          const SizedBox(height: 30),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: _QuickStatRow(lat: _lat, lng: _lng, battery: _batteryLevel),
           ),
+          // My Reports section — always shown
+          _MyReportsSection(tasks: reportedTasks),
+          const SizedBox(height: 30),
         ],
       ),
     );
@@ -546,6 +594,145 @@ class _StatTile extends StatelessWidget {
             )),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ── My Reports Section ─────────────────────────────────────
+class _MyReportsSection extends StatelessWidget {
+  final List<Map<String, dynamic>> tasks;
+  const _MyReportsSection({required this.tasks});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.campaign_outlined, color: AppColors.warning, size: 14),
+              SizedBox(width: 6),
+              Text('MY REPORTS', style: TextStyle(color: AppColors.warning, fontSize: 10, letterSpacing: 2, fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (tasks.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+              ),
+              child: const Column(
+                children: [
+                  Icon(Icons.campaign_outlined, color: AppColors.textSecondary, size: 32),
+                  SizedBox(height: 10),
+                  Text('No reports filed yet',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                  SizedBox(height: 4),
+                  Text('Tap the red REPORT button below to report an incident.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.5)),
+                ],
+              ),
+            )
+          else
+            ...tasks.map((t) => _ReportStatusCard(task: t)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReportStatusCard extends StatelessWidget {
+  final Map<String, dynamic> task;
+  const _ReportStatusCard({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final status        = task['status'] as String? ?? 'pending';
+    final title         = task['task_title'] as String? ?? 'Incident';
+    final message       = task['message']  as String? ?? 'Waiting for AI dispatch…';
+    final volunteerName = task['volunteer_name'] as String? ?? '';
+    final etaText       = task['eta_text'] as String? ?? '';
+    final isDispatched  = status == 'dispatched';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDispatched
+              ? const Color(0xFF00C853).withValues(alpha: 0.5)
+              : AppColors.warning.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isDispatched ? Icons.check_circle : Icons.pending_outlined,
+                color: isDispatched ? const Color(0xFF00C853) : AppColors.warning,
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(title,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isDispatched
+                      ? const Color(0xFF00C853).withValues(alpha: 0.1)
+                      : AppColors.warning.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  isDispatched ? 'DISPATCHED' : 'PENDING',
+                  style: TextStyle(
+                    color: isDispatched ? const Color(0xFF00C853) : AppColors.warning,
+                    fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(message,
+            style: TextStyle(
+              color: isDispatched ? const Color(0xFF00C853) : AppColors.textSecondary,
+              fontSize: 12, height: 1.4,
+            ),
+          ),
+          if (isDispatched && volunteerName.isNotEmpty) ...[  
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.directions_run, color: AppColors.secondary, size: 14),
+                const SizedBox(width: 6),
+                Text('$volunteerName is on the way',
+                  style: const TextStyle(color: AppColors.secondary, fontSize: 12, fontWeight: FontWeight.w500)),
+                if (etaText.isNotEmpty) ...[  
+                  const Text(' · ', style: TextStyle(color: AppColors.textSecondary)),
+                  Text('ETA $etaText',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                ],
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

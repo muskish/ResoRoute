@@ -83,4 +83,19 @@ class ApiService {
       throw Exception('Failed to update task status');
     }
   }
+
+  Future<Map<String, dynamic>> createTask({
+    required String title,
+    required String description,
+    required double lat,
+    required double lng,
+  }) async {
+    final res = await http.post(
+      Uri.parse('${AppConstants.backendHost}/api/v1/tasks'),
+      headers: _headers,
+      body: jsonEncode({'title': title, 'description': description, 'lat': lat, 'lng': lng}),
+    );
+    if (res.statusCode == 201) return jsonDecode(res.body);
+    throw Exception(jsonDecode(res.body)['detail'] ?? 'Failed to report incident');
+  }
 }

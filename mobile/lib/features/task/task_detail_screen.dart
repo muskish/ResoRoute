@@ -189,6 +189,35 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
                     if (task['lat'] != null) const SizedBox(height: 14),
 
+                    // Reported by
+                    if ((task['reported_by'] as String?)?.isNotEmpty == true)
+                      _GlassCard(
+                        label: 'REPORTED BY',
+                        labelColor: AppColors.warning.withValues(alpha: 0.7),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.person, color: AppColors.warning, size: 16),
+                            const SizedBox(width: 8),
+                            Text(
+                              task['reported_by'] as String,
+                              style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                            ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: AppColors.warning.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+                              ),
+                              child: const Text('COORDINATOR', style: TextStyle(color: AppColors.warning, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    if ((task['reported_by'] as String?)?.isNotEmpty == true) const SizedBox(height: 14),
+
                     // Emergency contact
                     if (task['emergency_contact'] != null && (task['emergency_contact'] as String).isNotEmpty)
                       _GlassCard(

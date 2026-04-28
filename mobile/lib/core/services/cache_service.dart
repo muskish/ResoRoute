@@ -62,4 +62,29 @@ class CacheService {
   }
 
   Future<void> clearCompletedTasks() => _box.delete('completed_tasks');
+
+  // Reported tasks — tasks this volunteer filed themselves
+  Future<void> saveReportedTask(Map<String, dynamic> taskData) async {
+    final list = getReportedTasks();
+    // Avoid duplicates
+    list.removeWhere((t) => t['task_id'] == taskData['task_id']);
+    list.insert(0, {...taskData, '_reportedAt': DateTime.now().toIso8601String()});
+    if (list.length > 20) list.removeLast();
+    await _box.put('reported_tasks', jsonEncode(list));
+  }
+
+  List<Map<String, dynamic>> getReportedTasks() {
+    final raw = _box.get('reported_tasks') as String?;
+    if (raw == null) return [];
+    return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> updateReportedTaskStatus(String taskId, Map<String, dynamic> update) async {
+    final list = getReportedTasks();
+    final idx  = list.indexWhere((t) => t['task_id'] == taskId);
+    if (idx != -1) {
+      list[idx] = {...list[idx], ...update};
+      await _box.put('reported_tasks', jsonEncode(list));
+    }
+  }
 }

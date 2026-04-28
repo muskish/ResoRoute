@@ -51,14 +51,28 @@ async def _run_dispatch(task_id: str, db: AsyncSession):
     if not task:
         return
 
-    # 2. Fetch available volunteers
+    # 2. Fetch available volunteers who have GPS coordinates
     result = await db.execute(
-        select(Volunteer).where(Volunteer.status == VolunteerStatus.available)
+        select(Volunteer).where(
+            Volunteer.status == VolunteerStatus.available,
+            Volunteer.current_lat.isnot(None),
+            Volunteer.current_lng.isnot(None),
+        )
     )
-    volunteers = result.scalars().all()
+    volunteers = list(result.scalars().all())
+    print(f"[AI] Found {len(volunteers)} available volunteer(s) with GPS for task {task_id}")
+
+    # Exclude the reporter ONLY if other volunteers are available
+    if task.reporter_id:
+        others = [v for v in volunteers if v.id != task.reporter_id]
+        if others:
+            volunteers = others
+            print(f"[AI] Excluded reporter — {len(volunteers)} candidate(s) remaining")
+        else:
+            print(f"[AI] Reporter is the only volunteer — including them in dispatch")
 
     if not volunteers:
-        print(f"No available volunteers for task {task_id}")
+        print(f"[AI] ❌ No volunteers with GPS available for task {task_id}")
         return
 
     volunteer_dicts = [
@@ -119,6 +133,7 @@ async def _run_dispatch(task_id: str, db: AsyncSession):
             "priority": task.priority,
             "lat": task.lat,
             "lng": task.lng,
+            "reported_by": task.reported_by or "Unknown",
             "emergency_contact": "",   # populate from task metadata if available
             "ai_reasoning": reasoning,
         }
@@ -157,3 +172,23 @@ async def _run_dispatch(task_id: str, db: AsyncSession):
             "eta_seconds": eta,
         }
     })
+
+    # 8. Notify the reporter that help is on the way
+    if task.reporter_id and str(task.reporter_id) != assigned_id:
+        # Fetch assigned volunteer's name for the message
+        assigned_volunteer = await db.get(Volunteer, UUID(assigned_id))
+        volunteer_name = assigned_volunteer.name if assigned_volunteer else "A volunteer"
+        eta_mins = round(eta / 60) if eta else None
+        eta_text = f"about {eta_mins} minute(s)" if eta_mins else "shortly"
+
+        await manager.send_to_volunteer(str(task.reporter_id), {
+            "event": "report_status_update",
+            "data": {
+                "task_id": task_id,
+                "task_title": task.title,
+                "status": "dispatched",
+                "volunteer_name": volunteer_name,
+                "eta_text": eta_text,
+                "message": f"✅ Help is on the way! {volunteer_name} has been dispatched and will arrive in {eta_text}.",
+            }
+        })
