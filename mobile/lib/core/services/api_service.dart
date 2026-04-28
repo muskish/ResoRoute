@@ -98,4 +98,14 @@ class ApiService {
     if (res.statusCode == 201) return jsonDecode(res.body);
     throw Exception(jsonDecode(res.body)['detail'] ?? 'Failed to report incident');
   }
+
+  /// Poll status of a specific task (for My Reports tracking)
+  Future<Map<String, dynamic>?> getTaskStatus(String taskId) async {
+    final res = await http.get(
+      Uri.parse('${AppConstants.backendHost}/api/v1/tasks/$taskId'),
+      headers: _headers,
+    );
+    if (res.statusCode == 200) return jsonDecode(res.body);
+    return null;
+  }
 }

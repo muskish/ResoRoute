@@ -39,6 +39,7 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
   final _connService     = ConnectivityService();
   final _battery         = Battery();
   Timer? _pingTimer;
+  Timer? _reportPollTimer;   // polls pending reported tasks every 5s
 
   double _lat = 0, _lng = 0;
   int _batteryLevel = 100;
@@ -69,6 +70,7 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
       volunteerId: widget.volunteerId,
       onStatusChange: (online) => setState(() => _isOnline = online),
     );
+    _startReportPoll();   // poll pending reported tasks for status updates
   }
 
   Future<void> _loadBattery() async {
@@ -82,6 +84,42 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
       final profile = await _api.getVolunteer(widget.volunteerId);
       setState(() => _volunteerProfile = profile);
     } catch (_) {}
+  }
+
+  void _startReportPoll() {
+    _reportPollTimer = Timer.periodic(const Duration(seconds: 6), (_) async {
+      final reported = widget.cache.getReportedTasks();
+      final pending  = reported.where((t) => t['status'] == 'pending').toList();
+      if (pending.isEmpty) return;
+      for (final t in pending) {
+        final taskId = t['task_id'] as String?;
+        if (taskId == null || taskId.isEmpty) continue;
+        try {
+          final data = await _api.getTaskStatus(taskId);
+          if (data == null) continue;
+          final newStatus = data['status'] as String? ?? 'pending';
+          if (newStatus != 'pending') {
+            final assignedId = data['assigned_volunteer_id'] as String?;
+            // Fetch volunteer name if assigned
+            String volunteerName = '';
+            if (assignedId != null) {
+              try {
+                final v = await _api.getVolunteer(assignedId);
+                volunteerName = v['name'] as String? ?? '';
+              } catch (_) {}
+            }
+            await widget.cache.updateReportedTaskStatus(taskId, {
+              'status': newStatus,
+              'volunteer_name': volunteerName,
+              'message': volunteerName.isNotEmpty
+                  ? '✅ $volunteerName has been dispatched to your location.'
+                  : '✅ A volunteer has been dispatched.',
+            });
+            if (mounted) setState(() {});
+          }
+        } catch (_) {}
+      }
+    });
   }
 
   void _startLocationTracking() {
@@ -194,6 +232,7 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
   @override
   void dispose() {
     _pingTimer?.cancel();
+    _reportPollTimer?.cancel();
     _wsService.dispose();
     _locService.dispose();
     _connService.dispose();
@@ -385,6 +424,7 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
   }
 
   Widget _activeTaskSection({required Map<String, dynamic> task, required VoidCallback onOpenTask}) {
+    final reportedTasks = widget.cache.getReportedTasks();
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -397,6 +437,12 @@ class _VolunteerHomeScreenState extends State<VolunteerHomeScreen> {
           const Text('QUICK STATS', style: TextStyle(color: AppColors.textSecondary, fontSize: 10, letterSpacing: 2.5)),
           const SizedBox(height: 12),
           _QuickStatRow(lat: _lat, lng: _lng, battery: _batteryLevel),
+          // My Reports — always shown even when there's an active task
+          Expanded(
+            child: SingleChildScrollView(
+              child: _MyReportsSection(tasks: reportedTasks),
+            ),
+          ),
         ],
       ),
     );
