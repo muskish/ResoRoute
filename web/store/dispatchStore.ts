@@ -4,10 +4,10 @@ import { immer } from 'zustand/middleware/immer';
 export type Task = {
   task_id: string;
   status: 'pending' | 'dispatched' | 'sos';
-  priority: 'critical' | 'high' | 'low';
+  priority: 'critical' | 'high' | 'medium' | 'low';
   description: string;
   ai_agent_reasoning: string;
-  assigned_volunteer_id: string;
+  assigned_volunteer_id: string | null;
   location: { lat: number; lng: number };
 };
 

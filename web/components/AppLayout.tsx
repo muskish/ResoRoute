@@ -13,7 +13,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    const unsubscribe = onAuthStateChanged(auth, () => {
       // Temporarily bypass auth for demo
       setUser({ uid: 'demo-user', email: 'admin@resoroute.local' } as User);
       setLoading(false);

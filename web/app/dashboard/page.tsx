@@ -3,12 +3,9 @@ import { WebSocketInit } from '@/components/WebSocketInit';
 import { TopBar } from '@/components/TopBar';
 import { LiveMap } from '@/components/LiveMap';
 import { AgentActivityFeed } from '@/components/AgentActivityFeed';
-import { useDispatchStore } from '@/store/dispatchStore';
+
 
 export default function DashboardPage() {
-  // Read from store as requested (though components might use useResoRouteStore)
-  const tasks = useDispatchStore(s => s.tasks);
-  const volunteers = useDispatchStore(s => s.volunteers);
 
   return (
     <div className="relative w-full h-full bg-[#0B0C10] flex flex-col overflow-hidden">

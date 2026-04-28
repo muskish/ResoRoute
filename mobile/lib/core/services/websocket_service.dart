@@ -6,15 +6,24 @@ import '../constants.dart';
 class WebSocketService {
   WebSocketChannel? _channel;
   StreamSubscription? _subscription;
+  Timer? _reconnectTimer;   // guard — only ONE pending reconnect at a time
+  bool _disposed = false;
 
-  /// Connect and listen. [onDispatch] fires on incoming dispatch_alert events.
-  /// [onRawMessage] fires for any other event (e.g. report_status_update).
   void connect({
     required String volunteerId,
     required String token,
     required void Function(Map<String, dynamic> payload) onDispatch,
     void Function(String event, Map<String, dynamic> data)? onRawMessage,
   }) {
+    if (_disposed) return;
+
+    // Cancel any in-flight reconnect before opening a new connection
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+
+    _subscription?.cancel();
+    _channel?.sink.close();
+
     final uri = Uri.parse(
       '${AppConstants.volunteerWs(volunteerId)}?token=$token',
     );
@@ -31,8 +40,8 @@ class WebSocketService {
           onRawMessage?.call(event, data);
         }
       },
-      onError: (e) => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage),
-      onDone:  () => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage),
+      onError: (_) => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage),
+      onDone:  ()  => _scheduleReconnect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage),
     );
   }
 
@@ -62,12 +71,19 @@ class WebSocketService {
     required void Function(Map<String, dynamic>) onDispatch,
     void Function(String, Map<String, dynamic>)? onRawMessage,
   }) {
-    Future.delayed(const Duration(seconds: 5), () {
-      connect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage);
+    if (_disposed || _reconnectTimer != null) return;   // already scheduled
+    _reconnectTimer = Timer(const Duration(seconds: 8), () {
+      _reconnectTimer = null;
+      if (!_disposed) {
+        connect(volunteerId: volunteerId, token: token, onDispatch: onDispatch, onRawMessage: onRawMessage);
+      }
     });
   }
 
   void dispose() {
+    _disposed = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _subscription?.cancel();
     _channel?.sink.close();
   }

@@ -3,10 +3,12 @@ from app.core.config import settings
 
 engine = create_async_engine(
     settings.DATABASE_URL,
-    echo=False,       # Set True to log SQL queries during development
+    echo=False,
     pool_pre_ping=True,
-    pool_size=10,
+    pool_size=30,        # increased from 10 to handle WS burst connections
     max_overflow=20,
+    pool_timeout=10,     # fail fast (10s) instead of hanging for 30s
+    pool_recycle=1800,   # recycle stale connections every 30min
 )
 
 AsyncSessionLocal = async_sessionmaker(

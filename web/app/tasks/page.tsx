@@ -68,7 +68,15 @@ export default function TasksPage() {
 
       {selectedTask && (
         <TaskDetailModal 
-          task={selectedTask} 
+          task={{
+            id: selectedTask.task_id,
+            title: selectedTask.description,
+            priority: selectedTask.priority as 'critical' | 'high' | 'medium' | 'low',
+            status: selectedTask.status as 'pending' | 'dispatched' | 'in_progress' | 'completed',
+            lat: selectedTask.location.lat,
+            lng: selectedTask.location.lng,
+            assigned_volunteer_id: selectedTask.assigned_volunteer_id || null
+          }}
           onClose={() => setSelectedTask(null)} 
         />
       )}

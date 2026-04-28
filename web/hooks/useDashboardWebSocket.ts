@@ -37,6 +37,7 @@ export function useDashboardWebSocket() {
               message: payload.data.ai_reasoning_log,
               task_id: payload.data.task_id,
               volunteer_id: payload.data.volunteer_id,
+              status: 'pending',
             })
             updateTask({ id: payload.data.task_id, status: 'dispatched' })
             break
